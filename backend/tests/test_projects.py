@@ -46,6 +46,32 @@ def test_create_and_list_project(client):
     assert any(p["id"] == project["id"] for p in listing.json())
 
 
+def test_project_task_count_reflects_its_tasks(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = create_project(client, headers, workspace_id, name="Com tarefas")
+
+    client.post("/api/v1/tasks", json={"title": "T1", "project_id": project["id"]}, headers=headers)
+    client.post("/api/v1/tasks", json={"title": "T2", "project_id": project["id"]}, headers=headers)
+    parent = client.post(
+        "/api/v1/tasks", json={"title": "Pai", "project_id": project["id"]}, headers=headers
+    ).json()
+    client.post(
+        "/api/v1/tasks",
+        json={"title": "Sub", "project_id": project["id"], "parent_id": parent["id"]},
+        headers=headers,
+    )
+
+    listing = client.get("/api/v1/projects", params={"workspace_id": workspace_id}, headers=headers).json()
+    listed = next(p for p in listing if p["id"] == project["id"])
+    # 3 top-level tasks (T1, T2, Pai) - the subtask doesn't count on its own.
+    assert listed["task_count"] == 3
+
+    single = client.get(f"/api/v1/projects/{project['id']}", headers=headers).json()
+    assert single["task_count"] == 3
+
+
 def test_update_project_name(client):
     token = register_and_login(client)
     headers = auth_headers(token)

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.crud.project import (
-    get_project, get_projects, create_project, update_project, delete_project, duplicate_project,
+    get_project, get_projects, get_task_counts, create_project, update_project, delete_project, duplicate_project,
 )
 from app.crud.task import get_all_project_tasks
 from app.crud.workspace import get_member
@@ -34,6 +34,11 @@ def _get_project_with_access(db: Session, project_id: int, user_id: int):
     return project
 
 
+def _with_task_count(db: Session, project):
+    project.task_count = get_task_counts(db, [project.id]).get(project.id, 0)
+    return project
+
+
 @router.get("", response_model=list[ProjectOut])
 def list_projects(
     workspace_id: int,
@@ -45,10 +50,14 @@ def list_projects(
     current_user: User = Depends(get_current_user),
 ):
     _require_workspace_member(db, workspace_id, current_user.id)
-    return get_projects(
+    projects = get_projects(
         db, workspace_id=workspace_id, skip=skip, limit=limit,
         include_archived=include_archived, templates_only=templates_only,
     )
+    counts = get_task_counts(db, [p.id for p in projects])
+    for project in projects:
+        project.task_count = counts.get(project.id, 0)
+    return projects
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
@@ -67,7 +76,7 @@ def get(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return _get_project_with_access(db, project_id, current_user.id)
+    return _with_task_count(db, _get_project_with_access(db, project_id, current_user.id))
 
 
 @router.put("/{project_id}", response_model=ProjectOut)
@@ -79,7 +88,7 @@ def update(
 ):
     project = _get_project_with_access(db, project_id, current_user.id)
     try:
-        return update_project(db, project, project_in)
+        return _with_task_count(db, update_project(db, project, project_in))
     except ProjectDateRangeError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -92,7 +101,7 @@ def duplicate(
     current_user: User = Depends(get_current_user),
 ):
     project = _get_project_with_access(db, project_id, current_user.id)
-    return duplicate_project(db, project, duplicate_in.name, owner_id=current_user.id)
+    return _with_task_count(db, duplicate_project(db, project, duplicate_in.name, owner_id=current_user.id))
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

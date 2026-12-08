@@ -1,5 +1,6 @@
 import calendar
 from datetime import datetime, timedelta, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.task import Task, TaskStatus, TaskRecurrence, TaskPriority
 from app.models.project import Project
@@ -80,6 +81,12 @@ def get_task(db: Session, task_id: int) -> Task | None:
 # Tasks with a due date come first, sorted ascending; tasks without one sort last.
 _BY_DUE_DATE = (Task.due_date.is_(None), Task.due_date.asc())
 
+# "What should I work on" ordering: a task's reference date is its start date
+# when it has one (when work on it begins), falling back to its due date.
+# Tasks with neither sort last.
+_REF_DATE = func.coalesce(Task.start_date, Task.due_date)
+_BY_REF_DATE = (_REF_DATE.is_(None), _REF_DATE.asc())
+
 
 def get_tasks(
     db: Session,
@@ -87,8 +94,11 @@ def get_tasks(
     project_id: int | None = None,
     workspace_id: int | None = None,
     priority: TaskPriority | None = None,
+    is_completed: bool | None = None,
     due_after: datetime | None = None,
     due_before: datetime | None = None,
+    ref_after: datetime | None = None,
+    ref_before: datetime | None = None,
     skip: int = 0,
     limit: int = 100,
     include_archived: bool = False,
@@ -104,26 +114,49 @@ def get_tasks(
         query = query.filter(Task.workspace_id == workspace_id)
     if priority:
         query = query.filter(Task.priority == priority)
+    if is_completed is not None:
+        query = query.filter(Task.is_completed == is_completed)
     if due_after:
         query = query.filter(Task.due_date >= due_after)
     if due_before:
         query = query.filter(Task.due_date <= due_before)
-    return query.order_by(*_BY_DUE_DATE).offset(skip).limit(limit).all()
+    if ref_after:
+        query = query.filter(_REF_DATE >= ref_after)
+    if ref_before:
+        query = query.filter(_REF_DATE <= ref_before)
+    return query.order_by(*_BY_REF_DATE).offset(skip).limit(limit).all()
 
 
 def get_today_tasks(db: Session, user_id: int, workspace_id: int | None = None) -> list[Task]:
+    # "Today" is driven by the reference date (start date, falling back to
+    # due date) so a task started on the 14th due on the 21st keeps showing
+    # up every day until it's done, not just on its deadline.
     now_local = datetime.now(timezone.utc).astimezone(BUSINESS_TZ)
     today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
     query = db.query(Task).filter(
         Task.assignee_id == user_id,
-        Task.due_date >= today_start,
-        Task.due_date <= today_end,
+        _REF_DATE <= today_end,
         Task.is_completed == False,
     )
     if workspace_id:
         query = query.filter(Task.workspace_id == workspace_id)
-    return query.order_by(*_BY_DUE_DATE).all()
+    return query.order_by(*_BY_REF_DATE).all()
+
+
+def get_completed_today_tasks(db: Session, user_id: int, workspace_id: int | None = None) -> list[Task]:
+    now_local = datetime.now(timezone.utc).astimezone(BUSINESS_TZ)
+    today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
+    query = db.query(Task).filter(
+        Task.assignee_id == user_id,
+        Task.is_completed == True,
+        Task.completed_at >= today_start,
+        Task.completed_at <= today_end,
+    )
+    if workspace_id:
+        query = query.filter(Task.workspace_id == workspace_id)
+    return query.all()
 
 
 def get_subtasks(db: Session, parent_id: int) -> list[Task]:

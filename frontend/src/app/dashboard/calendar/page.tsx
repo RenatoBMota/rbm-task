@@ -31,17 +31,26 @@ export default function CalendarPage() {
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const { currentWorkspaceId } = useWorkspaces();
 
-  const { data: tasks = [] } = useQuery<Task[]>({
-    queryKey: ["tasks", "calendar", currentWorkspaceId],
-    queryFn: () =>
-      api.get("/tasks", { params: { limit: 500, workspace_id: currentWorkspaceId } }).then((r) => r.data),
-    enabled: !!currentWorkspaceId,
-  });
-
   const monthStart = startOfMonth(cursor);
   const gridStart = startOfWeek(monthStart);
   const gridEnd = endOfWeek(endOfMonth(cursor));
   const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
+
+  const { data: tasks = [] } = useQuery<Task[]>({
+    queryKey: ["tasks", "calendar", currentWorkspaceId, gridStart.toISOString(), gridEnd.toISOString()],
+    queryFn: () =>
+      api
+        .get("/tasks", {
+          params: {
+            workspace_id: currentWorkspaceId,
+            due_after: gridStart.toISOString(),
+            due_before: gridEnd.toISOString(),
+            limit: 2000,
+          },
+        })
+        .then((r) => r.data),
+    enabled: !!currentWorkspaceId,
+  });
 
   const tasksForDay = (day: Date) =>
     tasks.filter((t) => t.due_date && isSameDay(new Date(t.due_date), day));

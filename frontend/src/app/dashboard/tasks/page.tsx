@@ -17,12 +17,18 @@ interface Task {
   priority: "P1" | "P2" | "P3" | "P4";
   status: string;
   due_date: string | null;
+  start_date: string | null;
   is_completed: boolean;
   project_id: number | null;
 }
 
 const EMPTY_PROJECTS: Project[] = [];
+const EMPTY_TASKS: Task[] = [];
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
+// High enough that a single workspace's pending or completed tasks never get
+// silently truncated — this list shows everything matching the filters, not
+// just the first page of them.
+const LIST_LIMIT = 2000;
 
 const priorityColors: Record<string, string> = {
   P1: "bg-red-100 text-red-700 border-red-200",
@@ -30,6 +36,10 @@ const priorityColors: Record<string, string> = {
   P3: "bg-blue-100 text-blue-700 border-blue-200",
   P4: "bg-slate-100 text-slate-600 dark:text-slate-400 border-slate-200",
 };
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("pt-BR");
+}
 
 export default function TasksPage() {
   const qc = useQueryClient();
@@ -48,21 +58,29 @@ export default function TasksPage() {
     enabled: !!currentWorkspaceId,
   });
 
-  const { data: tasks = [], isLoading } = useQuery<Task[]>({
-    queryKey: ["tasks", currentWorkspaceId, priorityFilter, dueFrom, dueTo],
+  const filterParams = {
+    workspace_id: currentWorkspaceId,
+    priority: priorityFilter || undefined,
+    ref_after: dueFrom ? new Date(`${dueFrom}T00:00:00`).toISOString() : undefined,
+    ref_before: dueTo ? new Date(`${dueTo}T23:59:59`).toISOString() : undefined,
+    limit: LIST_LIMIT,
+  };
+
+  const { data: pending = EMPTY_TASKS, isLoading: pendingLoading } = useQuery<Task[]>({
+    queryKey: ["tasks", "pending", currentWorkspaceId, priorityFilter, dueFrom, dueTo],
     queryFn: () =>
-      api
-        .get("/tasks", {
-          params: {
-            workspace_id: currentWorkspaceId,
-            priority: priorityFilter || undefined,
-            due_after: dueFrom ? new Date(`${dueFrom}T00:00:00`).toISOString() : undefined,
-            due_before: dueTo ? new Date(`${dueTo}T23:59:59`).toISOString() : undefined,
-          },
-        })
-        .then((r) => r.data),
+      api.get("/tasks", { params: { ...filterParams, is_completed: false } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
+
+  const { data: completed = EMPTY_TASKS, isLoading: completedLoading } = useQuery<Task[]>({
+    queryKey: ["tasks", "completed", currentWorkspaceId, priorityFilter, dueFrom, dueTo],
+    queryFn: () =>
+      api.get("/tasks", { params: { ...filterParams, is_completed: true } }).then((r) => r.data),
+    enabled: !!currentWorkspaceId,
+  });
+
+  const isLoading = pendingLoading || completedLoading;
 
   const toggleMutation = useMutation({
     mutationFn: ({ id, is_completed }: { id: number; is_completed: boolean }) =>
@@ -74,9 +92,6 @@ export default function TasksPage() {
     mutationFn: (id: number) => api.delete(`/tasks/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
   });
-
-  const pending = tasks.filter((t) => !t.is_completed);
-  const completed = tasks.filter((t) => t.is_completed);
 
   return (
     <div>
@@ -105,7 +120,7 @@ export default function TasksPage() {
           className="input py-1.5 text-sm"
           value={dueFrom}
           onChange={(e) => setDueFrom(e.target.value)}
-          title="Data de início"
+          title="Data de início (ou prazo, se não tiver início)"
         />
         <span className="text-slate-400 text-sm">até</span>
         <input
@@ -142,7 +157,7 @@ export default function TasksPage() {
 
       {isLoading ? (
         <p className="text-slate-400">Carregando...</p>
-      ) : tasks.length === 0 && hasFilters ? (
+      ) : pending.length === 0 && completed.length === 0 && hasFilters ? (
         <p className="text-slate-400 text-sm">Nenhuma tarefa encontrada para esses filtros.</p>
       ) : (
         <div className="space-y-6">
@@ -232,9 +247,11 @@ function TaskGroup({
                 📅 Agenda diária
               </span>
             )}
-            {t.due_date && (
-              <span className="text-xs text-slate-400">
-                {new Date(t.due_date).toLocaleDateString("pt-BR")}
+            {(t.start_date || t.due_date) && (
+              <span className="text-xs text-slate-400 whitespace-nowrap">
+                {t.start_date && <>▶ {formatDate(t.start_date)}</>}
+                {t.start_date && t.due_date && " · "}
+                {t.due_date && <>⚑ {formatDate(t.due_date)}</>}
               </span>
             )}
             <button

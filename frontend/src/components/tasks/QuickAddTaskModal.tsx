@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Flag, Bell, Tag, MapPin, Repeat, Plus, Check, Paperclip, X } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Calendar, CalendarClock, Flag, Bell, Tag, MapPin, Repeat, Plus, Check, Paperclip, X, User } from "lucide-react";
 import { format, addDays, startOfDay, endOfDay } from "date-fns";
 import { clsx } from "clsx";
 import api from "@/lib/api";
@@ -10,9 +10,9 @@ import { useLabels } from "@/hooks/useLabels";
 import { useOutsideClick } from "@/hooks/useOutsideClick";
 import { Chip } from "@/components/tasks/Chip";
 import { PRIORITY_OPTIONS, RECURRENCE_OPTIONS, LABEL_COLORS } from "@/lib/taskOptions";
-import type { Project, TaskPriority, TaskRecurrence, TaskStatus } from "@/lib/types";
+import type { Project, TaskPriority, TaskRecurrence, TaskStatus, WorkspaceMember } from "@/lib/types";
 
-type PopoverKey = "date" | "priority" | "reminder" | "labels" | "location" | null;
+type PopoverKey = "startDate" | "date" | "priority" | "reminder" | "labels" | "location" | "assignee" | null;
 
 function toLocalInputValue(date: Date) {
   return format(date, "yyyy-MM-dd'T'HH:mm");
@@ -40,16 +40,24 @@ export function QuickAddTaskModal({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("P4");
+  const [startDate, setStartDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [recurrence, setRecurrence] = useState<TaskRecurrence>("none");
   const [reminderAt, setReminderAt] = useState("");
   const [location, setLocation] = useState("");
   const [labelIds, setLabelIds] = useState<number[]>([]);
   const [projectId, setProjectId] = useState<number | null>(defaultProjectId ?? null);
+  const [assigneeId, setAssigneeId] = useState<number | "">("");
   const [newLabelName, setNewLabelName] = useState("");
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
 
   const { labels, createLabel } = useLabels();
+
+  const { data: members = [] } = useQuery<WorkspaceMember[]>({
+    queryKey: ["workspace-members", workspaceId],
+    queryFn: () => api.get(`/workspaces/${workspaceId}/members`).then((r) => r.data),
+    enabled: !!workspaceId,
+  });
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -62,10 +70,12 @@ export function QuickAddTaskModal({
         description: description.trim() || null,
         priority,
         status: defaultStatus ?? "todo",
+        start_date: startDate ? new Date(startDate).toISOString() : null,
         due_date: dueDate ? new Date(dueDate).toISOString() : null,
         recurrence,
         location: location.trim() || null,
         project_id: projectId,
+        assignee_id: assigneeId || null,
         workspace_id: workspaceId ?? undefined,
       });
       if (reminderAt) {
@@ -129,8 +139,62 @@ export function QuickAddTaskModal({
           <div ref={chipsRef} className="flex flex-wrap gap-2 mt-3">
             <div className="relative">
               <Chip
+                icon={<CalendarClock size={13} />}
+                label={startDate ? format(new Date(startDate), "dd/MM HH:mm") : "Início"}
+                active={!!startDate}
+                onClick={() => toggle("startDate")}
+              />
+              {openPopover === "startDate" && (
+                <div className="absolute z-20 mt-1 w-64 bg-white dark:bg-surface-900 border border-surface-200 dark:border-slate-700 rounded-lg shadow-lg p-3 space-y-2">
+                  <div className="grid grid-cols-1 gap-0.5">
+                    <button
+                      className="text-left text-sm px-2 py-1.5 rounded hover:bg-surface-50 hover:dark:bg-surface-800 flex items-center gap-2"
+                      onClick={() => {
+                        setStartDate(toLocalInputValue(new Date()));
+                        setOpenPopover(null);
+                      }}
+                    >
+                      <CalendarClock size={14} className="text-green-600" /> Hoje
+                    </button>
+                    <button
+                      className="text-left text-sm px-2 py-1.5 rounded hover:bg-surface-50 hover:dark:bg-surface-800 flex items-center gap-2"
+                      onClick={() => {
+                        setStartDate(toLocalInputValue(addDays(new Date(), 1)));
+                        setOpenPopover(null);
+                      }}
+                    >
+                      <CalendarClock size={14} className="text-orange-500" /> Amanhã
+                    </button>
+                  </div>
+                  <div className="border-t border-surface-100 dark:border-slate-800 pt-2">
+                    <label className="block text-xs text-slate-400 mb-1">Data e hora personalizada</label>
+                    <input
+                      type="datetime-local"
+                      className="input text-sm py-1"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex justify-between items-center pt-1">
+                    {startDate ? (
+                      <button className="text-xs text-red-500 hover:underline" onClick={() => setStartDate("")}>
+                        Remover início
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <button className="text-xs text-primary-600 hover:underline" onClick={() => setOpenPopover(null)}>
+                      Concluir
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <Chip
                 icon={<Calendar size={13} />}
-                label={dueDate ? format(new Date(dueDate), "dd/MM HH:mm") : "Data"}
+                label={dueDate ? format(new Date(dueDate), "dd/MM HH:mm") : "Prazo"}
                 active={!!dueDate}
                 onClick={() => toggle("date")}
               />
@@ -233,6 +297,46 @@ export function QuickAddTaskModal({
                       <span className={clsx("w-2.5 h-2.5 rounded-full flex-shrink-0", opt.dot)} />
                       <span className="flex-1 text-left">{opt.label}</span>
                       {priority === opt.value && <Check size={14} className="text-primary-600" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <Chip
+                icon={<User size={13} />}
+                label={
+                  assigneeId
+                    ? members.find((m) => m.user_id === assigneeId)?.full_name ?? "Responsável"
+                    : "Responsável"
+                }
+                active={!!assigneeId}
+                onClick={() => toggle("assignee")}
+              />
+              {openPopover === "assignee" && (
+                <div className="absolute z-20 mt-1 w-56 bg-white dark:bg-surface-900 border border-surface-200 dark:border-slate-700 rounded-lg shadow-lg p-1 max-h-64 overflow-y-auto">
+                  <button
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-surface-50 hover:dark:bg-surface-800"
+                    onClick={() => {
+                      setAssigneeId("");
+                      setOpenPopover(null);
+                    }}
+                  >
+                    <span className="flex-1 text-left text-slate-500">Eu (padrão)</span>
+                    {!assigneeId && <Check size={14} className="text-primary-600" />}
+                  </button>
+                  {members.map((m) => (
+                    <button
+                      key={m.id}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-surface-50 hover:dark:bg-surface-800"
+                      onClick={() => {
+                        setAssigneeId(m.user_id);
+                        setOpenPopover(null);
+                      }}
+                    >
+                      <span className="flex-1 text-left truncate">{m.full_name}</span>
+                      {assigneeId === m.user_id && <Check size={14} className="text-primary-600" />}
                     </button>
                   ))}
                 </div>

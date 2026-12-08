@@ -353,3 +353,133 @@ def test_moving_task_to_another_project_updates_workspace(client):
     )
     assert updated.status_code == 200
     assert updated.json()["workspace_id"] == workspace_b
+
+
+def test_list_tasks_filters_by_is_completed(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = _create_project(client, headers)
+
+    pending = client.post(
+        "/api/v1/tasks", json={"title": "Pendente", "project_id": project["id"]}, headers=headers
+    ).json()
+    done = client.post(
+        "/api/v1/tasks", json={"title": "Feita", "project_id": project["id"]}, headers=headers
+    ).json()
+    client.put(f"/api/v1/tasks/{done['id']}", json={"is_completed": True}, headers=headers)
+
+    pending_only = client.get(
+        "/api/v1/tasks", params={"workspace_id": workspace_id, "is_completed": False}, headers=headers
+    )
+    assert pending_only.status_code == 200
+    assert [t["title"] for t in pending_only.json()] == ["Pendente"]
+
+    done_only = client.get(
+        "/api/v1/tasks", params={"workspace_id": workspace_id, "is_completed": True}, headers=headers
+    )
+    assert done_only.status_code == 200
+    assert [t["title"] for t in done_only.json()] == ["Feita"]
+
+
+def test_today_tasks_use_reference_date_and_keep_showing_until_done(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = _create_project(client, headers)
+
+    now = datetime.now(timezone.utc)
+    client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Começou ontem, vence semana que vem", "project_id": project["id"],
+            "start_date": (now - timedelta(days=1)).isoformat(),
+            "due_date": (now + timedelta(days=7)).isoformat(),
+        },
+        headers=headers,
+    )
+    client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Só vence daqui 7 dias, sem início", "project_id": project["id"],
+            "due_date": (now + timedelta(days=7)).isoformat(),
+        },
+        headers=headers,
+    )
+
+    today = client.get("/api/v1/tasks/today", params={"workspace_id": workspace_id}, headers=headers)
+    assert today.status_code == 200
+    titles = {t["title"] for t in today.json()}
+    assert "Começou ontem, vence semana que vem" in titles
+    assert "Só vence daqui 7 dias, sem início" not in titles
+
+
+def test_list_tasks_filters_by_reference_date(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = _create_project(client, headers)
+    base = datetime.now(timezone.utc)
+
+    client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Início perto", "project_id": project["id"],
+            "start_date": base.isoformat(), "due_date": (base + timedelta(days=30)).isoformat(),
+        },
+        headers=headers,
+    )
+    client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Início longe", "project_id": project["id"],
+            "start_date": (base + timedelta(days=30)).isoformat(),
+            "due_date": (base + timedelta(days=31)).isoformat(),
+        },
+        headers=headers,
+    )
+
+    response = client.get(
+        "/api/v1/tasks",
+        params={
+            "workspace_id": workspace_id,
+            "ref_after": (base - timedelta(days=1)).isoformat(),
+            "ref_before": (base + timedelta(days=1)).isoformat(),
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert [t["title"] for t in response.json()] == ["Início perto"]
+
+
+def test_completed_today_endpoint(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = _create_project(client, headers)
+
+    task = client.post(
+        "/api/v1/tasks", json={"title": "Feita hoje", "project_id": project["id"]}, headers=headers
+    ).json()
+    client.put(f"/api/v1/tasks/{task['id']}", json={"is_completed": True}, headers=headers)
+
+    response = client.get(
+        "/api/v1/tasks/completed-today", params={"workspace_id": workspace_id}, headers=headers
+    )
+    assert response.status_code == 200
+    assert [t["title"] for t in response.json()] == ["Feita hoje"]
+
+
+def test_patch_task_partially_updates(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    project = _create_project(client, headers)
+    task = client.post(
+        "/api/v1/tasks", json={"title": "Original", "project_id": project["id"]}, headers=headers
+    ).json()
+
+    response = client.patch(f"/api/v1/tasks/{task['id']}", json={"priority": "P1"}, headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["priority"] == "P1"
+    assert body["title"] == "Original"

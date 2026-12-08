@@ -49,27 +49,28 @@ export default function DashboardPage() {
 
   const { currentWorkspaceId } = useWorkspaces();
 
-  const { data: todayTasks = [] } = useQuery<Task[]>({
+  const { data: todayTasks = [], isLoading: todayLoading } = useQuery<Task[]>({
     queryKey: ["tasks", "today", currentWorkspaceId],
     queryFn: () => api.get("/tasks/today", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
-  const { data: overdueTasks = [] } = useQuery<Task[]>({
+  const { data: overdueTasks = [], isLoading: overdueLoading } = useQuery<Task[]>({
     queryKey: ["tasks", "overdue", currentWorkspaceId],
     queryFn: () => api.get("/tasks/overdue", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
-  const { data: projects = [] } = useQuery<Project[]>({
+  const { data: projects = [], isLoading: projectsLoading } = useQuery<Project[]>({
     queryKey: ["projects", currentWorkspaceId],
     queryFn: () => api.get("/projects", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
-  const { data: allTasks = [] } = useQuery<Task[]>({
-    queryKey: ["tasks", currentWorkspaceId],
-    queryFn: () => api.get("/tasks", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data),
+  const { data: completedToday = [], isLoading: completedLoading } = useQuery<Task[]>({
+    queryKey: ["tasks", "completed-today", currentWorkspaceId],
+    queryFn: () =>
+      api.get("/tasks/completed-today", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
@@ -83,8 +84,6 @@ export default function DashboardPage() {
     queryFn: () => api.get("/ai/risk-tasks").then((r) => r.data),
   });
 
-  const completedToday = allTasks.filter((t) => t.is_completed).length;
-
   return (
     <div>
       <div className="mb-5">
@@ -95,10 +94,30 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <StatTile label="Para hoje" value={todayTasks.length} icon={Clock} tone="neutral" />
-        <StatTile label="Atrasadas" value={overdueTasks.length} icon={AlertCircle} tone={overdueTasks.length > 0 ? "critical" : "neutral"} />
-        <StatTile label="Concluídas" value={completedToday} icon={CheckCircle2} tone="good" />
-        <StatTile label="Projetos ativos" value={projects.length} icon={FolderOpen} tone="neutral" />
+        <StatTile
+          label="Para hoje"
+          value={todayLoading ? "–" : todayTasks.length}
+          icon={Clock}
+          tone="neutral"
+        />
+        <StatTile
+          label="Atrasadas"
+          value={overdueLoading ? "–" : overdueTasks.length}
+          icon={AlertCircle}
+          tone={!overdueLoading && overdueTasks.length > 0 ? "critical" : "neutral"}
+        />
+        <StatTile
+          label="Concluídas hoje"
+          value={completedLoading ? "–" : completedToday.length}
+          icon={CheckCircle2}
+          tone="good"
+        />
+        <StatTile
+          label="Projetos ativos"
+          value={projectsLoading ? "–" : projects.length}
+          icon={FolderOpen}
+          tone="neutral"
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">

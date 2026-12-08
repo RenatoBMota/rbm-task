@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.project import Project
 from app.models.task import Task, TaskStatus
@@ -12,6 +13,18 @@ def _aware(dt: datetime) -> datetime:
 
 def get_project(db: Session, project_id: int) -> Project | None:
     return db.query(Project).filter(Project.id == project_id).first()
+
+
+def get_task_counts(db: Session, project_ids: list[int]) -> dict[int, int]:
+    if not project_ids:
+        return {}
+    rows = (
+        db.query(Task.project_id, func.count())
+        .filter(Task.project_id.in_(project_ids), Task.parent_id == None, Task.is_archived == False)
+        .group_by(Task.project_id)
+        .all()
+    )
+    return dict(rows)
 
 
 def get_projects(

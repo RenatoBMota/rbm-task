@@ -161,8 +161,12 @@ export default function KanbanPage() {
   const hasFilters = !!priorityFilter || !!dueFrom || !!dueTo;
   const passesFilter = (task: Task) => {
     if (priorityFilter && task.priority !== priorityFilter) return false;
-    if (dueFrom && (!task.due_date || task.due_date < `${dueFrom}T00:00:00`)) return false;
-    if (dueTo && (!task.due_date || task.due_date > `${dueTo}T23:59:59`)) return false;
+    // Reference date: start date when the task has one (when work on it
+    // begins), falling back to due date - same rule as "Hoje" and the
+    // Tarefas page filters.
+    const refDate = task.start_date || task.due_date;
+    if (dueFrom && (!refDate || refDate < `${dueFrom}T00:00:00`)) return false;
+    if (dueTo && (!refDate || refDate > `${dueTo}T23:59:59`)) return false;
     return true;
   };
 

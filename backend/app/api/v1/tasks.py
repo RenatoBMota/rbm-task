@@ -6,8 +6,8 @@ from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.models.task import TaskPriority
 from app.crud.task import (
-    get_task, get_tasks, get_today_tasks, get_overdue_tasks, get_board_tasks, get_standalone_board_tasks,
-    get_subtasks, create_task, update_task, delete_task, move_task, duplicate_task
+    get_task, get_tasks, get_today_tasks, get_overdue_tasks, get_completed_today_tasks, get_board_tasks,
+    get_standalone_board_tasks, get_subtasks, create_task, update_task, delete_task, move_task, duplicate_task
 )
 from app.crud.task_history import get_history
 from app.crud.task_dependency import (
@@ -35,8 +35,11 @@ def list_tasks(
     project_id: int | None = None,
     workspace_id: int | None = None,
     priority: TaskPriority | None = None,
+    is_completed: bool | None = None,
     due_after: datetime | None = None,
     due_before: datetime | None = None,
+    ref_after: datetime | None = None,
+    ref_before: datetime | None = None,
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
@@ -45,7 +48,8 @@ def list_tasks(
     if project_id:
         require_project_member(db, project_id, current_user.id)
         return get_tasks(
-            db, project_id=project_id, priority=priority, due_after=due_after, due_before=due_before,
+            db, project_id=project_id, priority=priority, is_completed=is_completed,
+            due_after=due_after, due_before=due_before, ref_after=ref_after, ref_before=ref_before,
             skip=skip, limit=limit,
         )
     if not workspace_id:
@@ -53,7 +57,8 @@ def list_tasks(
     require_workspace_member(db, workspace_id, current_user.id)
     return get_tasks(
         db, assignee_id=current_user.id, workspace_id=workspace_id, priority=priority,
-        due_after=due_after, due_before=due_before, skip=skip, limit=limit,
+        is_completed=is_completed, due_after=due_after, due_before=due_before,
+        ref_after=ref_after, ref_before=ref_before, skip=skip, limit=limit,
     )
 
 
@@ -65,6 +70,16 @@ def list_today_tasks(
 ):
     require_workspace_member(db, workspace_id, current_user.id)
     return get_today_tasks(db, current_user.id, workspace_id=workspace_id)
+
+
+@router.get("/completed-today", response_model=list[TaskOut])
+def list_completed_today_tasks(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    require_workspace_member(db, workspace_id, current_user.id)
+    return get_completed_today_tasks(db, current_user.id, workspace_id=workspace_id)
 
 
 @router.get("/overdue", response_model=list[TaskOut])
@@ -134,6 +149,7 @@ def list_subtasks(
 
 
 @router.put("/{task_id}", response_model=TaskOut)
+@router.patch("/{task_id}", response_model=TaskOut)
 def update(
     task_id: int,
     task_in: TaskUpdate,
