@@ -13,7 +13,7 @@ from app.models.whatsapp import WhatsAppConnectionStatus
 from app.models.user import User
 from app.schemas.whatsapp import (
     WhatsAppStatusOut, WhatsAppQrOut, WhatsAppChatSummary, WhatsAppMessageOut, WhatsAppSendRequest,
-    WhatsAppWebhookMessage, WhatsAppAnalyzeRequest,
+    WhatsAppWebhookMessage, WhatsAppWebhookStatus, WhatsAppAnalyzeRequest,
 )
 from app.schemas.ai_tasks import TaskSuggestionOut
 
@@ -160,7 +160,23 @@ def receive_message(
         body.text,
         datetime.fromtimestamp(body.timestamp, tz=timezone.utc),
         is_from_me=body.from_me,
+        wa_message_id=body.wa_message_id,
     )
+
+
+@router.post("/webhook/messages/status", status_code=status.HTTP_204_NO_CONTENT)
+def receive_message_status(
+    body: WhatsAppWebhookStatus,
+    db: Session = Depends(get_db),
+    x_webhook_secret: str | None = Header(default=None),
+):
+    if not settings.WHATSAPP_WEBHOOK_SECRET or x_webhook_secret != settings.WHATSAPP_WEBHOOK_SECRET:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Segredo de webhook inválido.")
+
+    connection = whatsapp_crud.get_connection(db, body.user_id)
+    if not connection:
+        return
+    whatsapp_crud.update_delivery_status(db, connection.id, body.wa_message_id, body.status)
 
 
 @router.post("/webhook/messages/bulk", status_code=status.HTTP_204_NO_CONTENT)

@@ -81,7 +81,7 @@ async function resolveCanonicalJid(sock, session, jid) {
   return resolved;
 }
 
-async function forwardMessage(userId, chatJid, chatName, sender, text, timestamp, fromMe) {
+async function forwardMessage(userId, chatJid, chatName, sender, text, timestamp, fromMe, waMessageId) {
   if (!text) return;
   try {
     await axios.post(
@@ -94,11 +94,35 @@ async function forwardMessage(userId, chatJid, chatName, sender, text, timestamp
         text,
         timestamp,
         from_me: fromMe,
+        wa_message_id: waMessageId,
       },
       { headers: { "X-Webhook-Secret": WEBHOOK_SECRET }, timeout: 10000 }
     );
   } catch (err) {
     logger.error({ err: err.message }, "failed to forward message to backend");
+  }
+}
+
+// Baileys reports WhatsApp's own delivery/read receipts as numeric statuses
+// (proto.WebMessageInfo.Status): 2 = sent to server, 3 = delivered to the
+// device, 4+ = read/played - map that straight onto the WhatsApp Web ticks.
+function statusLabel(numericStatus) {
+  if (numericStatus >= 4) return "read";
+  if (numericStatus === 3) return "delivered";
+  if (numericStatus === 2) return "sent";
+  return null;
+}
+
+async function forwardMessageStatus(userId, waMessageId, label) {
+  if (!label) return;
+  try {
+    await axios.post(
+      `${BACKEND_URL}/api/v1/whatsapp/webhook/messages/status`,
+      { user_id: Number(userId), wa_message_id: waMessageId, status: label },
+      { headers: { "X-Webhook-Secret": WEBHOOK_SECRET }, timeout: 10000 }
+    );
+  } catch (err) {
+    logger.error({ err: err.message }, "failed to forward message status to backend");
   }
 }
 
@@ -297,7 +321,17 @@ async function startSession(userId) {
       }
       const chatName = session.chats.get(chatJid);
 
-      await forwardMessage(key, chatJid, chatName, sender, text, msg.messageTimestamp, fromMe);
+      await forwardMessage(key, chatJid, chatName, sender, text, msg.messageTimestamp, fromMe, msg.key.id);
+    }
+  });
+
+  sock.ev.on("messages.update", (updates) => {
+    for (const update of updates) {
+      const numericStatus = update.update?.status;
+      const waMessageId = update.key?.id;
+      if (typeof numericStatus !== "number" || !waMessageId) continue;
+      const label = statusLabel(numericStatus);
+      if (label) forwardMessageStatus(key, waMessageId, label);
     }
   });
 
@@ -354,7 +388,7 @@ app.post("/send/:userId", async (req, res) => {
     const sent = await session.sock.sendMessage(jid, { text });
     if (sent?.key?.id) session.sentMessageIds.add(sent.key.id);
     const chatName = session.chats.get(jid) || chatDisplayName(jid);
-    await forwardMessage(req.params.userId, jid, chatName, "Você", text, Math.floor(Date.now() / 1000), true);
+    await forwardMessage(req.params.userId, jid, chatName, "Você", text, Math.floor(Date.now() / 1000), true, sent?.key?.id);
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err: err.message }, "send message failed");

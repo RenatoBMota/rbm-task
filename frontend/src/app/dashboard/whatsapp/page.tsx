@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Loader2, Unplug, Sparkles, Send, ArrowLeft, FolderOpen, Trash2 } from "lucide-react";
+import { MessageCircle, Loader2, Unplug, Sparkles, Send, ArrowLeft, FolderOpen, Trash2, Search, Check, CheckCheck } from "lucide-react";
 import { clsx } from "clsx";
 import api from "@/lib/api";
 import { useWorkspaces } from "@/hooks/useWorkspaces";
@@ -14,16 +14,39 @@ const EMPTY_MESSAGES: WhatsAppMessage[] = [];
 const SUGGESTIONS_KEY = "whatsapp_suggestions";
 
 function initials(name: string): string {
-  return name
-    .split(" ")
-    .filter(Boolean)
+  const letters = name.match(/\p{L}+/gu) || [];
+  return letters
     .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
+    .map((word) => word[0]?.toUpperCase())
     .join("");
 }
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function formatDateSeparator(iso: string): string {
+  const date = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (isSameDay(date, today)) return "Hoje";
+  if (isSameDay(date, yesterday)) return "Ontem";
+  return date.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "long",
+    year: date.getFullYear() !== today.getFullYear() ? "numeric" : undefined,
+  });
+}
+
+function DeliveryTicks({ status }: { status: WhatsAppMessage["delivery_status"] }) {
+  if (status === "read") return <CheckCheck size={14} className="text-sky-500 shrink-0" />;
+  if (status === "delivered") return <CheckCheck size={14} className="text-slate-400 shrink-0" />;
+  return <Check size={14} className="text-slate-400 shrink-0" />;
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string {
@@ -39,6 +62,7 @@ export default function WhatsAppPage() {
   const [selectedChat, setSelectedChat] = useState<WhatsAppChatSummary | null>(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [chatToDelete, setChatToDelete] = useState<WhatsAppChatSummary | null>(null);
+  const [chatSearch, setChatSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -160,6 +184,15 @@ export default function WhatsAppPage() {
     [chats]
   );
 
+  const visibleChats = useMemo(() => {
+    const query = chatSearch.trim().toLowerCase();
+    if (!query) return sortedChats;
+    return sortedChats.filter(
+      (chat) =>
+        chat.name.toLowerCase().includes(query) || chat.last_message_text?.toLowerCase().includes(query)
+    );
+  }, [sortedChats, chatSearch]);
+
   function toggleMessage(id: number) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -243,16 +276,30 @@ export default function WhatsAppPage() {
       <div className="card overflow-hidden flex" style={{ height: "calc(100vh - 220px)", minHeight: 480 }}>
         <div
           className={clsx(
-            "w-full lg:w-80 flex-shrink-0 border-r border-surface-200 dark:border-slate-700 overflow-y-auto",
-            mobileShowThread ? "hidden lg:block" : "block"
+            "w-full lg:w-80 flex-shrink-0 border-r border-surface-200 dark:border-slate-700 flex flex-col",
+            mobileShowThread ? "hidden lg:flex" : "flex"
           )}
         >
+          <div className="p-2.5 border-b border-surface-100 dark:border-slate-800 shrink-0">
+            <div className="relative">
+              <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                className="input w-full pl-8 py-1.5 text-sm"
+                placeholder="Buscar conversa ou mensagem"
+                value={chatSearch}
+                onChange={(e) => setChatSearch(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto">
           {sortedChats.length === 0 ? (
             <p className="text-slate-400 text-sm p-4 flex items-center gap-2">
               <Loader2 size={14} className="animate-spin" /> Aguardando conversas...
             </p>
+          ) : visibleChats.length === 0 ? (
+            <p className="text-slate-400 text-sm p-4">Nenhuma conversa encontrada para &ldquo;{chatSearch}&rdquo;.</p>
           ) : (
-            sortedChats.map((chat) => (
+            visibleChats.map((chat) => (
               <div
                 key={chat.jid}
                 role="button"
@@ -298,6 +345,7 @@ export default function WhatsAppPage() {
               </div>
             ))
           )}
+          </div>
         </div>
 
         <div className={clsx("flex-1 flex flex-col min-w-0", !mobileShowThread && "hidden lg:flex")}>
@@ -325,8 +373,20 @@ export default function WhatsAppPage() {
                 {messages.length === 0 ? (
                   <p className="m-auto text-slate-500 text-sm">Nenhuma mensagem ainda nessa conversa.</p>
                 ) : (
-                  messages.map((msg) => (
-                    <div key={msg.id} className={clsx("flex items-end gap-2", msg.is_from_me && "justify-end")}>
+                  messages.map((msg, index) => {
+                    const prev = messages[index - 1];
+                    const showDateSeparator =
+                      !prev || !isSameDay(new Date(prev.whatsapp_timestamp), new Date(msg.whatsapp_timestamp));
+                    return (
+                    <div key={msg.id}>
+                    {showDateSeparator && (
+                      <div className="flex justify-center my-2">
+                        <span className="bg-white/90 dark:bg-slate-800/90 text-slate-500 dark:text-slate-400 text-[11px] font-medium px-2.5 py-1 rounded-lg shadow-sm">
+                          {formatDateSeparator(msg.whatsapp_timestamp)}
+                        </span>
+                      </div>
+                    )}
+                    <div className={clsx("flex items-end gap-2", msg.is_from_me && "justify-end")}>
                       {!msg.is_from_me && (
                         <input
                           type="checkbox"
@@ -354,12 +414,15 @@ export default function WhatsAppPage() {
                         <div className="text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
                           {msg.text}
                         </div>
-                        <div className="text-[10px] text-slate-400 text-right mt-0.5">
-                          {formatTime(msg.whatsapp_timestamp)}
+                        <div className="flex items-center justify-end gap-1 mt-0.5">
+                          <span className="text-[10px] text-slate-400">{formatTime(msg.whatsapp_timestamp)}</span>
+                          {msg.is_from_me && <DeliveryTicks status={msg.delivery_status} />}
                         </div>
                       </div>
                     </div>
-                  ))
+                    </div>
+                    );
+                  })
                 )}
               </div>
 

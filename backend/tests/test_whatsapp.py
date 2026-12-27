@@ -48,12 +48,13 @@ def test_qr_returns_data_from_service(client, monkeypatch):
     assert response.json()["qr"] == "data:image/png;base64,xxx"
 
 
-def _send_webhook_message(client, user_id, chat_jid, chat_name, sender, text, timestamp, from_me=False):
+def _send_webhook_message(client, user_id, chat_jid, chat_name, sender, text, timestamp, from_me=False, wa_message_id=None):
     return client.post(
         "/api/v1/whatsapp/webhook/message",
         json={
             "user_id": user_id, "chat_jid": chat_jid, "chat_name": chat_name,
             "sender": sender, "text": text, "timestamp": timestamp, "from_me": from_me,
+            "wa_message_id": wa_message_id,
         },
         headers={"X-Webhook-Secret": "correct-secret"},
     )
@@ -244,6 +245,50 @@ def test_opening_a_chat_marks_it_read_until_a_new_message_arrives(client, monkey
     _send_webhook_message(client, user_id, "123@g.us", "Equipe", "João", "mais uma", 1700000050)
     chats_final = client.get("/api/v1/whatsapp/chats", headers=headers).json()
     assert chats_final[0]["unread_count"] == 1
+
+
+def test_sent_message_defaults_to_sent_and_updates_via_status_webhook(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected"})
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+    client.get("/api/v1/whatsapp/status", headers=headers)
+
+    _send_webhook_message(
+        client, user_id, "123@g.us", "Equipe", "Você", "a caminho", 1700000000,
+        from_me=True, wa_message_id="WA-1",
+    )
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert body[0]["delivery_status"] == "sent"
+
+    status_response = client.post(
+        "/api/v1/whatsapp/webhook/messages/status",
+        json={"user_id": user_id, "wa_message_id": "WA-1", "status": "delivered"},
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+    assert status_response.status_code == 204
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert body[0]["delivery_status"] == "delivered"
+
+    client.post(
+        "/api/v1/whatsapp/webhook/messages/status",
+        json={"user_id": user_id, "wa_message_id": "WA-1", "status": "read"},
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert body[0]["delivery_status"] == "read"
+
+
+def test_status_webhook_rejects_wrong_secret(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    response = client.post(
+        "/api/v1/whatsapp/webhook/messages/status",
+        json={"user_id": 1, "wa_message_id": "WA-1", "status": "read"},
+        headers={"X-Webhook-Secret": "wrong-secret"},
+    )
+    assert response.status_code == 401
 
 
 def test_send_message_requires_connection(client):

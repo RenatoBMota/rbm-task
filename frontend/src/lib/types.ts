@@ -492,4 +492,5 @@ export interface WhatsAppMessage {
   is_from_me: boolean;
   is_read: boolean;
   is_processed: boolean;
+  delivery_status: "sent" | "delivered" | "read" | null;
 }

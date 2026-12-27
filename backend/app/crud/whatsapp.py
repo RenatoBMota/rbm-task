@@ -50,6 +50,7 @@ def add_message(
     text: str,
     whatsapp_timestamp: datetime,
     is_from_me: bool = False,
+    wa_message_id: str | None = None,
 ) -> WhatsAppMessage:
     message = WhatsAppMessage(
         connection_id=connection_id,
@@ -59,11 +60,24 @@ def add_message(
         text=text,
         whatsapp_timestamp=whatsapp_timestamp,
         is_from_me=is_from_me,
+        wa_message_id=wa_message_id,
+        delivery_status="sent" if is_from_me else None,
     )
     db.add(message)
     db.commit()
     db.refresh(message)
     return message
+
+
+def update_delivery_status(db: Session, connection_id: int, wa_message_id: str, delivery_status: str) -> None:
+    # Status updates can arrive before the message row itself is committed, or
+    # for a message we never stored (e.g. historical backfill) - a no-op is
+    # the right outcome in both cases, not an error.
+    db.query(WhatsAppMessage).filter(
+        WhatsAppMessage.connection_id == connection_id,
+        WhatsAppMessage.wa_message_id == wa_message_id,
+    ).update({"delivery_status": delivery_status})
+    db.commit()
 
 
 def bulk_add_historical_messages(db: Session, connection_id: int, entries: list[dict]) -> None:

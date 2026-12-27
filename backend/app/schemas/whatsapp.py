@@ -30,6 +30,7 @@ class WhatsAppMessageOut(BaseModel):
     is_from_me: bool
     is_read: bool
     is_processed: bool
+    delivery_status: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -52,3 +53,10 @@ class WhatsAppWebhookMessage(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     timestamp: int
     from_me: bool = False
+    wa_message_id: str | None = None
+
+
+class WhatsAppWebhookStatus(BaseModel):
+    user_id: int
+    wa_message_id: str
+    status: str
