@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str = "rbmminiopass"
     MINIO_BUCKET: str = "rbm-files"
     MINIO_SECURE: bool = False
+    # Public URL prefix (reachable from the browser, e.g.
+    # https://task.example.com/storage) that nginx proxies through to MinIO's
+    # internal address. Without this, presigned download URLs point at
+    # MINIO_ENDPOINT directly, which is normally a docker-network-only host
+    # the browser can never reach.
+    PUBLIC_STORAGE_URL: str | None = None
 
     SMTP_HOST: str | None = None
     SMTP_PORT: int = 587

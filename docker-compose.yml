@@ -59,6 +59,7 @@ services:
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-rbmadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-rbmminiopass}
+      PUBLIC_STORAGE_URL: ${PUBLIC_STORAGE_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -70,6 +71,8 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-4-5-20251001}
       WHATSAPP_SERVICE_URL: http://whatsapp:4000
       WHATSAPP_WEBHOOK_SECRET: ${WHATSAPP_WEBHOOK_SECRET:-changeme-generate-a-random-secret}
+      EMAIL_CREDENTIALS_SECRET_KEY: ${EMAIL_CREDENTIALS_SECRET_KEY:-}
+      EMAIL_POLL_INTERVAL_MINUTES: ${EMAIL_POLL_INTERVAL_MINUTES:-3}
       ENVIRONMENT: ${ENVIRONMENT:-production}
       CORS_ORIGINS: '["https://task.renatomota.online"]'
     depends_on:

@@ -24,10 +24,27 @@ function revokedMessageId(msg) {
 
 const MEDIA_MESSAGE_KEYS = ["imageMessage", "videoMessage", "audioMessage", "documentMessage", "stickerMessage"];
 
+// A disappearing message, a "view once" photo/video, and a document sent
+// with its own caption are all delivered as a thin wrapper around the real
+// content (wrapper.message), not the content itself - unwrap every layer so
+// none of these end up looking like an empty message.
+const MESSAGE_WRAPPER_KEYS = [
+  "ephemeralMessage", "viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension", "documentWithCaptionMessage",
+];
+
+function unwrapMessageContent(content, depth = 0) {
+  if (!content || depth > 5) return content;
+  for (const key of MESSAGE_WRAPPER_KEYS) {
+    const wrapped = content[key]?.message;
+    if (wrapped) return unwrapMessageContent(wrapped, depth + 1);
+  }
+  return content;
+}
+
 // Pulls out the one media node a message can carry, whichever type it is -
 // null for a plain-text (or unsupported) message.
 function extractMediaInfo(msg) {
-  const content = msg.message;
+  const content = unwrapMessageContent(msg.message);
   if (!content) return null;
   for (const key of MEDIA_MESSAGE_KEYS) {
     const node = content[key];
@@ -298,12 +315,8 @@ async function forwardMessagesBulk(userId, entries) {
 }
 
 function extractText(msg) {
-  return (
-    msg.message?.conversation ||
-    msg.message?.extendedTextMessage?.text ||
-    msg.message?.imageMessage?.caption ||
-    ""
-  );
+  const content = unwrapMessageContent(msg.message);
+  return content?.conversation || content?.extendedTextMessage?.text || "";
 }
 
 async function startSession(userId) {
