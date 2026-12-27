@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, FolderOpen, CheckSquare, KanbanSquare, Calendar, BarChart3, Zap, LogOut, Tag, GanttChartSquare, Users2, FileBarChart, Target, Sparkles, MessageCircle } from "lucide-react";
+import { LayoutDashboard, FolderOpen, CheckSquare, KanbanSquare, Calendar, BarChart3, LogOut, GanttChartSquare, Users2, FileBarChart, Target, Sparkles, MessageCircle, Settings } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
 import { WorkspaceSwitcher } from "@/components/workspace/WorkspaceSwitcher";
 import { clsx } from "clsx";
@@ -20,17 +20,14 @@ const navItems = [
   { href: "/dashboard/calendar", label: "Calendário", icon: Calendar },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/dashboard/reports", label: "Relatórios", icon: FileBarChart },
-  { href: "/dashboard/labels", label: "Etiquetas", icon: Tag },
 ];
 
-const adminNavItems = [
-  { href: "/dashboard/automations", label: "Automações", icon: Zap },
-];
+const settingsNavItem = { href: "/dashboard/settings", label: "Configurações", icon: Settings };
 
 export function Sidebar() {
   const pathname = usePathname();
   const { user, logout } = useAuthStore();
-  const items = user?.role === "admin" ? [...navItems, ...adminNavItems] : navItems;
+  const items = [...navItems, settingsNavItem];
 
   return (
     <aside className="hidden lg:flex w-60 min-h-screen bg-surface-950 flex-col flex-shrink-0">

@@ -15,12 +15,11 @@ import {
   Users2,
   BarChart3,
   FileBarChart,
-  Tag,
-  Zap,
   LogOut,
   Target,
   Sparkles,
   MessageCircle,
+  Settings,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useAuthStore } from "@/store/auth";
@@ -43,17 +42,14 @@ const MORE_ITEMS = [
   { href: "/dashboard/resources", label: "Recursos", icon: Users2 },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/dashboard/reports", label: "Relatórios", icon: FileBarChart },
-  { href: "/dashboard/labels", label: "Etiquetas", icon: Tag },
+  { href: "/dashboard/settings", label: "Configurações", icon: Settings },
 ];
-
-const ADMIN_MORE_ITEMS = [{ href: "/dashboard/automations", label: "Automações", icon: Zap }];
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const { user, logout } = useAuthStore();
+  const { logout } = useAuthStore();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const moreItems = user?.role === "admin" ? [...MORE_ITEMS, ...ADMIN_MORE_ITEMS] : MORE_ITEMS;
-  const isMoreActive = moreItems.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+  const isMoreActive = MORE_ITEMS.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
 
   return (
     <>
@@ -110,7 +106,7 @@ export function MobileBottomNav() {
             </div>
 
             <div className="px-3 pb-3 grid grid-cols-3 gap-2">
-              {moreItems.map(({ href, label, icon: Icon }) => (
+              {MORE_ITEMS.map(({ href, label, icon: Icon }) => (
                 <Link
                   key={href}
                   href={href}

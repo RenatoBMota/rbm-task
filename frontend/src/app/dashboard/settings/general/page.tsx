@@ -51,8 +51,8 @@ export default function WorkspaceSettingsPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Configurações da Área de Trabalho</h1>
-        <p className="text-slate-500 mt-1">{currentWorkspace?.name}</p>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{currentWorkspace?.name}</h2>
+        <p className="text-slate-500 mt-1 text-sm">Membros e permissões desta área de trabalho.</p>
       </div>
 
       {canManage && (

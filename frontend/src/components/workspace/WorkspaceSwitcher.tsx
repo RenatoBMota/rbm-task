@@ -65,7 +65,7 @@ export function WorkspaceSwitcher() {
                   <span className="truncate">{w.name}</span>
                 </button>
                 <Link
-                  href="/dashboard/workspace-settings"
+                  href="/dashboard/settings/general"
                   onClick={() => {
                     setCurrentWorkspaceId(w.id);
                     setOpen(false);

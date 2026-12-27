@@ -41,8 +41,7 @@ export default function LabelsPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Etiquetas</h1>
-        <p className="text-slate-500 mt-1">Crie, renomeie ou exclua etiquetas usadas nas tarefas.</p>
+        <p className="text-slate-500 text-sm">Crie, renomeie ou exclua etiquetas usadas nas tarefas.</p>
       </div>
 
       <div className="card p-6 mb-6">

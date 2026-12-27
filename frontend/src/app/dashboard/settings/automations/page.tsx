@@ -108,7 +108,7 @@ export default function AutomationsPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Automações</h1>
+        <p className="text-slate-500 text-sm">Regras automáticas disparadas por eventos de tarefas.</p>
         <button className="btn-primary flex items-center gap-2" onClick={() => setShowForm(true)}>
           <Plus size={18} /> Nova Automação
         </button>
