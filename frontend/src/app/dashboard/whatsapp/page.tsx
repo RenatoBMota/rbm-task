@@ -49,6 +49,73 @@ function DeliveryTicks({ status }: { status: WhatsAppMessage["delivery_status"] 
   return <Check size={14} className="text-slate-400 shrink-0" />;
 }
 
+// Only starts fetching once the element actually scrolls into view, so a
+// long chat list never fires hundreds of avatar lookups at once.
+function useInView<T extends HTMLElement>(rootMargin = "150px") {
+  const ref = useRef<T>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    if (inView || !ref.current) return;
+    const el = ref.current;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inView, rootMargin]);
+  return [ref, inView] as const;
+}
+
+function ChatAvatar({
+  jid,
+  name,
+  size,
+  bgClassName = "bg-[#075e54]",
+}: {
+  jid: string;
+  name: string;
+  size: number;
+  bgClassName?: string;
+}) {
+  const [ref, inView] = useInView<HTMLDivElement>();
+  const [failed, setFailed] = useState(false);
+
+  const { data } = useQuery<{ url: string | null }>({
+    queryKey: ["whatsapp-avatar", jid],
+    queryFn: () => api.get("/whatsapp/avatar", { params: { chat_jid: jid } }).then((r) => r.data),
+    enabled: inView,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: false,
+  });
+
+  const showImage = inView && !!data?.url && !failed;
+
+  return (
+    <div
+      ref={ref}
+      style={{ width: size, height: size }}
+      className={clsx(
+        "rounded-full flex items-center justify-center text-white font-semibold shrink-0 overflow-hidden",
+        !showImage && bgClassName
+      )}
+    >
+      {showImage ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={data!.url!} alt="" className="w-full h-full object-cover" onError={() => setFailed(true)} />
+      ) : (
+        <span style={{ fontSize: size * 0.4 }}>{initials(name)}</span>
+      )}
+    </div>
+  );
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
   const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
   return msg || fallback;
@@ -311,9 +378,7 @@ export default function WhatsAppPage() {
                   selectedChat?.jid === chat.jid && "bg-surface-50 dark:bg-slate-800"
                 )}
               >
-                <div className="w-10 h-10 rounded-full bg-[#075e54] text-white flex items-center justify-center text-sm font-semibold shrink-0">
-                  {initials(chat.name)}
-                </div>
+                <ChatAvatar jid={chat.jid} name={chat.name} size={40} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-slate-900 dark:text-white truncate">{chat.name}</span>
@@ -359,9 +424,7 @@ export default function WhatsAppPage() {
                 <button className="lg:hidden text-white/80" onClick={() => setMobileShowThread(false)}>
                   <ArrowLeft size={18} />
                 </button>
-                <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-sm font-semibold shrink-0">
-                  {initials(selectedChat.name)}
-                </div>
+                <ChatAvatar jid={selectedChat.jid} name={selectedChat.name} size={36} bgClassName="bg-white/15" />
                 <span className="text-sm font-semibold truncate">{selectedChat.name}</span>
               </div>
 

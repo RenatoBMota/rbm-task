@@ -48,6 +48,23 @@ def test_qr_returns_data_from_service(client, monkeypatch):
     assert response.json()["qr"] == "data:image/png;base64,xxx"
 
 
+def test_avatar_proxies_to_service(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        whatsapp_module, "_call_service",
+        lambda method, path, json=None: calls.append((method, path)) or {"url": "https://pps.whatsapp.net/xxx"},
+    )
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+
+    response = client.get("/api/v1/whatsapp/avatar", params={"chat_jid": "123@g.us"}, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["url"] == "https://pps.whatsapp.net/xxx"
+    assert calls == [("GET", f"/avatar/{user_id}/123%40g.us")]
+
+
 def _send_webhook_message(client, user_id, chat_jid, chat_name, sender, text, timestamp, from_me=False, wa_message_id=None):
     return client.post(
         "/api/v1/whatsapp/webhook/message",

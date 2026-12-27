@@ -110,6 +110,14 @@ def list_chats(db: Session = Depends(get_db), current_user: User = Depends(get_c
     return [WhatsAppChatSummary(**s) for s in ordered]
 
 
+@router.get("/avatar")
+def get_avatar(
+    chat_jid: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    data = _call_service("GET", f"/avatar/{current_user.id}/{quote(chat_jid, safe='')}")
+    return {"url": data.get("url")}
+
+
 @router.delete("/chats", status_code=status.HTTP_204_NO_CONTENT)
 def delete_chat(
     chat_jid: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)

@@ -24,6 +24,7 @@ const PORT = process.env.PORT || 4000;
 const SESSIONS_DIR = process.env.SESSIONS_DIR || "/app/sessions";
 const BACKEND_URL = process.env.BACKEND_URL || "http://backend:8000";
 const WEBHOOK_SECRET = process.env.WHATSAPP_WEBHOOK_SECRET || "";
+const AVATAR_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
 
@@ -72,6 +73,28 @@ async function backfillGroupNames(sock, session, jids) {
   for (const jid of jids) {
     await resolveGroupName(sock, session, jid);
   }
+}
+
+// Profile pictures are only fetched lazily, per jid, when the frontend asks
+// for one (an open conversation or a chat actually scrolled into view) -
+// never eagerly for an entire chat list, to avoid hammering WhatsApp with
+// hundreds of lookups on every sync. A short cache keeps repeated requests
+// (e.g. the UI polling while a chat is open) from re-querying every time.
+// A missing/unavailable photo (no photo set, or the contact restricts who
+// can see it) is a normal, silent outcome here, not a failure to log.
+async function getAvatarUrl(sock, session, jid) {
+  const cached = session.avatarCache.get(jid);
+  if (cached && Date.now() - cached.fetchedAt < AVATAR_CACHE_TTL_MS) {
+    return cached.url;
+  }
+  let url = null;
+  try {
+    url = await sock.profilePictureUrl(jid, "preview");
+  } catch {
+    url = null;
+  }
+  session.avatarCache.set(jid, { url, fetchedAt: Date.now() });
+  return url;
 }
 
 // WhatsApp is migrating 1:1 identities to an opaque "@lid" address in
@@ -194,6 +217,7 @@ async function startSession(userId) {
     chats: new Map(),
     sentMessageIds: new Set(),
     lidToPhone: new Map(),
+    avatarCache: new Map(),
   };
   sessions.set(key, session);
 
@@ -418,6 +442,16 @@ app.get("/chats/:userId", (req, res) => {
   if (!session) return res.json({ chats: [] });
   const chats = Array.from(session.chats.entries()).map(([jid, name]) => ({ jid, name }));
   res.json({ chats });
+});
+
+app.get("/avatar/:userId/:jid", async (req, res) => {
+  const session = getSession(req.params.userId);
+  if (!session?.sock || session.status !== "connected") {
+    return res.json({ url: null });
+  }
+  const jid = decodeURIComponent(req.params.jid);
+  const url = await getAvatarUrl(session.sock, session, jid);
+  res.json({ url });
 });
 
 app.delete("/chats/:userId/:jid", (req, res) => {
