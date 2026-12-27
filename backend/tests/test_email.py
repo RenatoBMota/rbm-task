@@ -37,6 +37,33 @@ def test_save_account_validates_and_encrypts_password(client, monkeypatch, db_se
     assert account.password_encrypted != ACCOUNT_PAYLOAD["password"]
 
 
+def test_save_account_without_password_keeps_existing_one(client, monkeypatch, db_session):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    _save_account(client, headers, monkeypatch)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+    original_encrypted = email_crud.get_account(db_session, user_id).password_encrypted
+
+    update_payload = {**ACCOUNT_PAYLOAD, "password": "", "display_name": "Novo Nome"}
+    response = client.put("/api/v1/email/account", json=update_payload, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Novo Nome"
+
+    db_session.expire_all()
+    assert email_crud.get_account(db_session, user_id).password_encrypted == original_encrypted
+
+
+def test_save_account_without_password_fails_for_new_account(client, monkeypatch):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    monkeypatch.setattr(email_module.email_imap, "test_connection", lambda *a, **k: None)
+
+    response = client.put(
+        "/api/v1/email/account", json={**ACCOUNT_PAYLOAD, "password": ""}, headers=headers
+    )
+    assert response.status_code == 400
+
+
 def test_save_account_rejects_bad_credentials(client, monkeypatch):
     token = register_and_login(client)
     headers = auth_headers(token)

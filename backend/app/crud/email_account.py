@@ -10,7 +10,6 @@ def get_account(db: Session, user_id: int) -> EmailAccount | None:
 
 def upsert_account(db: Session, user_id: int, data: dict) -> EmailAccount:
     account = get_account(db, user_id)
-    encrypted_password = crypto.encrypt(data["password"])
     if account:
         account.imap_host = data["imap_host"]
         account.imap_port = data["imap_port"]
@@ -19,7 +18,8 @@ def upsert_account(db: Session, user_id: int, data: dict) -> EmailAccount:
         account.smtp_port = data["smtp_port"]
         account.smtp_encryption = data["smtp_encryption"]
         account.username = data["username"]
-        account.password_encrypted = encrypted_password
+        if data.get("password"):
+            account.password_encrypted = crypto.encrypt(data["password"])
         account.display_name = data.get("display_name")
         # Credentials changed - force a fresh connection test on next poll.
         account.last_uid = None
@@ -33,7 +33,7 @@ def upsert_account(db: Session, user_id: int, data: dict) -> EmailAccount:
             smtp_port=data["smtp_port"],
             smtp_encryption=data["smtp_encryption"],
             username=data["username"],
-            password_encrypted=encrypted_password,
+            password_encrypted=crypto.encrypt(data["password"]),
             display_name=data.get("display_name"),
         )
         db.add(account)

@@ -180,7 +180,7 @@ export default function IntegrationsPage() {
                 <input
                   type="password"
                   className="input w-full"
-                  placeholder={emailAccount ? "Digite novamente para atualizar" : ""}
+                  placeholder={emailAccount ? "Já cadastrada. Deixe em branco para manter." : ""}
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                 />
@@ -271,7 +271,7 @@ export default function IntegrationsPage() {
               )}
               <button
                 className="btn-primary text-sm flex items-center gap-1.5"
-                disabled={!form.username.trim() || !form.password.trim() || saveEmail.isPending}
+                disabled={!form.username.trim() || (!emailAccount && !form.password.trim()) || saveEmail.isPending}
                 onClick={() => saveEmail.mutate()}
               >
                 {saveEmail.isPending ? <Loader2 size={14} className="animate-spin" /> : null}

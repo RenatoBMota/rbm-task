@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.api.deps import get_current_user
 from app.api.access import require_workspace_member
-from app.core import email_imap
+from app.core import email_imap, crypto
 from app.core.crypto import CredentialsNotConfiguredError
 from app.core.ai_task_extraction import suggest_tasks_for_workspace, AiNotConfiguredError, AiRequestError
 from app.crud import email_account as email_crud
@@ -33,8 +33,18 @@ def get_account(db: Session = Depends(get_db), current_user: User = Depends(get_
 def save_account(
     body: EmailAccountIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
 ):
+    existing = email_crud.get_account(db, current_user.id)
+    password = body.password
+    if not password:
+        if not existing:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Senha é obrigatória.")
+        try:
+            password = crypto.decrypt(existing.password_encrypted)
+        except CredentialsNotConfiguredError as exc:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
     try:
-        email_imap.test_connection(body.imap_host, body.imap_port, body.imap_use_ssl, body.username, body.password)
+        email_imap.test_connection(body.imap_host, body.imap_port, body.imap_use_ssl, body.username, password)
     except CredentialsNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     except email_imap.EmailConnectionError as exc:

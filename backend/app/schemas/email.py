@@ -13,7 +13,7 @@ class EmailAccountIn(BaseModel):
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_encryption: SmtpEncryption = "starttls"
     username: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=1, max_length=512)
+    password: str | None = Field(default=None, max_length=512)
     display_name: str | None = None
 
 
