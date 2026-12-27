@@ -2,6 +2,7 @@ import os
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
+os.environ.setdefault("EMAIL_CREDENTIALS_SECRET_KEY", "2A_NN2PMwtdkjChTb13cnQS29nmfkXcUIpD2UhHBccE=")
 
 from datetime import datetime, timedelta, timezone
 import pytest

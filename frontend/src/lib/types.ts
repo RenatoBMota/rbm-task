@@ -494,3 +494,28 @@ export interface WhatsAppMessage {
   is_processed: boolean;
   delivery_status: "sent" | "delivered" | "read" | null;
 }
+
+export interface EmailAccount {
+  imap_host: string;
+  imap_port: number;
+  imap_use_ssl: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_use_tls: boolean;
+  username: string;
+  display_name: string | null;
+  status: "disconnected" | "connected" | "error";
+  last_error: string | null;
+  last_synced_at: string | null;
+}
+
+export interface EmailMessage {
+  id: number;
+  from_name: string | null;
+  from_address: string;
+  subject: string;
+  snippet: string;
+  received_at: string;
+  is_read: boolean;
+  is_processed: boolean;
+}

@@ -12,6 +12,11 @@ from app.crud.sla import sla_deadline
 from app.crud.reminder import get_due_reminders, mark_sent
 from app.core.automation_engine import evaluate_and_run
 from app.core.predictive_engine import team_workload, project_risk
+from app.core.config import settings
+from app.core import email_imap
+from app.core.crypto import CredentialsNotConfiguredError
+from app.models.email_account import EmailAccount, EmailAccountStatus
+from app.crud import email_account as email_crud
 
 logger = logging.getLogger("rbm.scheduler")
 
@@ -118,6 +123,29 @@ def check_team_overload_and_project_risk() -> None:
         db.close()
 
 
+def check_email_inboxes() -> None:
+    db = SessionLocal()
+    try:
+        accounts = db.query(EmailAccount).all()
+        for account in accounts:
+            try:
+                entries, highest_uid = email_imap.fetch_new_messages(account)
+                email_crud.add_messages(db, account.id, entries)
+                email_crud.set_sync_cursor(db, account, highest_uid)
+                if account.status != EmailAccountStatus.CONNECTED:
+                    email_crud.set_status(db, account, EmailAccountStatus.CONNECTED)
+            except CredentialsNotConfiguredError:
+                logger.warning("EMAIL_CREDENTIALS_SECRET_KEY não configurada - pulando sincronização de e-mail")
+                break
+            except Exception as exc:
+                logger.warning("Falha ao sincronizar e-mail da conta %s: %s", account.id, exc)
+                email_crud.set_status(db, account, EmailAccountStatus.ERROR, error=str(exc))
+    except Exception:
+        logger.exception("Falha ao rodar verificação de e-mails")
+    finally:
+        db.close()
+
+
 scheduler = BackgroundScheduler()
 
 
@@ -143,6 +171,13 @@ def start_scheduler() -> None:
         "interval",
         minutes=TEAM_RISK_CHECK_INTERVAL_MINUTES,
         id="check_team_overload_and_project_risk",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        check_email_inboxes,
+        "interval",
+        minutes=settings.EMAIL_POLL_INTERVAL_MINUTES,
+        id="check_email_inboxes",
         replace_existing=True,
     )
     scheduler.start()

@@ -19,3 +19,4 @@ from app.models.okr import (
     IndicatorType, KRCadence, KRDirection,
 )
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage, WhatsAppConnectionStatus
+from app.models.email_account import EmailAccount, EmailMessage, EmailAccountStatus

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     WHATSAPP_SERVICE_URL: str = "http://whatsapp:4000"
     WHATSAPP_WEBHOOK_SECRET: str | None = None
 
+    EMAIL_CREDENTIALS_SECRET_KEY: str | None = None
+    EMAIL_POLL_INTERVAL_MINUTES: int = 3
+
     class Config:
         env_file = ".env"
         case_sensitive = True

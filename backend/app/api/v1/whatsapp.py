@@ -115,8 +115,13 @@ def list_messages(
     if not connection:
         return []
     messages = whatsapp_crud.get_recent_messages(db, connection.id, chat_jid)
+    # Snapshot before marking read - mark_chat_read's bulk UPDATE mutates
+    # these same loaded ORM objects in place (synchronize_session="evaluate"),
+    # which would otherwise make every message look already-read in this
+    # same response.
+    result = [WhatsAppMessageOut.model_validate(m) for m in messages]
     whatsapp_crud.mark_chat_read(db, connection.id, chat_jid)
-    return messages
+    return result
 
 
 @router.post("/send", status_code=status.HTTP_204_NO_CONTENT)

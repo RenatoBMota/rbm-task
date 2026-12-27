@@ -19,6 +19,7 @@ import {
   Target,
   Sparkles,
   MessageCircle,
+  Mail,
   Settings,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -37,6 +38,7 @@ const MORE_ITEMS = [
   { href: "/dashboard/okr", label: "OKRs", icon: Target },
   { href: "/dashboard/ai-tasks", label: "Tarefas por IA", icon: Sparkles },
   { href: "/dashboard/whatsapp", label: "WhatsApp", icon: MessageCircle },
+  { href: "/dashboard/email", label: "E-mail", icon: Mail },
   { href: "/dashboard/projects", label: "Projetos", icon: FolderOpen },
   { href: "/dashboard/gantt", label: "Gantt", icon: GanttChartSquare },
   { href: "/dashboard/resources", label: "Recursos", icon: Users2 },
