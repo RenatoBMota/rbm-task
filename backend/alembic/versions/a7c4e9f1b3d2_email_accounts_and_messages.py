@@ -17,8 +17,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # Pass the Enum straight into create_table (don't pre-create it) - the
+    # table's own DDL creates the Postgres type itself; pre-creating it
+    # separately makes create_table try to create it a second time in the
+    # same transaction and fail with "type already exists".
     email_account_status = sa.Enum('disconnected', 'connected', 'error', name='emailaccountstatus')
-    email_account_status.create(op.get_bind(), checkfirst=True)
 
     op.create_table(
         'email_accounts',
