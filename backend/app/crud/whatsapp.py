@@ -1,7 +1,26 @@
+import base64
+import logging
+import uuid
 from datetime import datetime, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.core import storage
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage, WhatsAppConnectionStatus
+
+logger = logging.getLogger("rbm.whatsapp")
+
+
+def _store_media(connection_id: int, media_data_base64: str, media_mime_type: str | None) -> str | None:
+    try:
+        data = base64.b64decode(media_data_base64)
+        object_key = f"whatsapp/{connection_id}/{uuid.uuid4().hex}"
+        storage.upload_file(object_key, data, media_mime_type)
+        return object_key
+    except Exception:
+        # The message itself is still worth keeping even if the media upload
+        # fails (e.g. MinIO unreachable) - it just won't show the media.
+        logger.exception("failed to store WhatsApp media for connection %s", connection_id)
+        return None
 
 
 def get_connection(db: Session, user_id: int) -> WhatsAppConnection | None:
@@ -51,7 +70,12 @@ def add_message(
     whatsapp_timestamp: datetime,
     is_from_me: bool = False,
     wa_message_id: str | None = None,
+    media_type: str | None = None,
+    media_data_base64: str | None = None,
+    media_mime_type: str | None = None,
+    media_filename: str | None = None,
 ) -> WhatsAppMessage:
+    media_object_key = _store_media(connection_id, media_data_base64, media_mime_type) if media_data_base64 else None
     message = WhatsAppMessage(
         connection_id=connection_id,
         chat_jid=chat_jid,
@@ -62,6 +86,10 @@ def add_message(
         is_from_me=is_from_me,
         wa_message_id=wa_message_id,
         delivery_status="sent" if is_from_me else None,
+        media_type=media_type if media_object_key else None,
+        media_object_key=media_object_key,
+        media_mime_type=media_mime_type if media_object_key else None,
+        media_filename=media_filename,
     )
     db.add(message)
     db.commit()
@@ -112,6 +140,25 @@ def get_recent_messages(db: Session, connection_id: int, chat_jid: str, limit: i
     return list(reversed(messages))
 
 
+_MEDIA_PREVIEW_LABELS = {
+    "image": "📷 Imagem",
+    "video": "🎥 Vídeo",
+    "sticker": "🖼️ Figurinha",
+    "audio": "🎵 Áudio",
+    "document": "📄 Documento",
+}
+
+
+def _preview_text(message: WhatsAppMessage | None) -> str | None:
+    if not message:
+        return None
+    if message.text:
+        return message.text
+    if message.media_type:
+        return _MEDIA_PREVIEW_LABELS.get(message.media_type, "[mídia]")
+    return message.text
+
+
 def get_chat_summaries(db: Session, connection_id: int) -> list[dict]:
     rows = (
         db.query(
@@ -146,7 +193,7 @@ def get_chat_summaries(db: Session, connection_id: int) -> list[dict]:
             {
                 "jid": row.chat_jid,
                 "name": row.chat_name,
-                "last_message_text": last_message.text if last_message else None,
+                "last_message_text": _preview_text(last_message),
                 "last_message_at": row.last_at,
                 "unread_count": unread_count,
             }
@@ -164,22 +211,36 @@ def mark_chat_read(db: Session, connection_id: int, chat_jid: str) -> None:
     db.commit()
 
 
+def _delete_media_objects(object_keys: list[str]) -> None:
+    for object_key in object_keys:
+        try:
+            storage.delete_file(object_key)
+        except Exception:
+            logger.warning("failed to delete WhatsApp media object %s", object_key)
+
+
 def delete_message_by_wa_id(db: Session, connection_id: int, wa_message_id: str) -> None:
     # "Delete for everyone" arrives after the original message was already
     # stored (or not at all, if it's never seen again in this process) - a
     # no-op when there's nothing to delete is the right outcome either way.
-    db.query(WhatsAppMessage).filter(
+    query = db.query(WhatsAppMessage).filter(
         WhatsAppMessage.connection_id == connection_id,
         WhatsAppMessage.wa_message_id == wa_message_id,
-    ).delete()
+    )
+    object_keys = [row[0] for row in query.filter(WhatsAppMessage.media_object_key.isnot(None)).with_entities(WhatsAppMessage.media_object_key)]
+    query.delete()
     db.commit()
+    _delete_media_objects(object_keys)
 
 
 def delete_chat_messages(db: Session, connection_id: int, chat_jid: str) -> None:
-    db.query(WhatsAppMessage).filter(
+    query = db.query(WhatsAppMessage).filter(
         WhatsAppMessage.connection_id == connection_id, WhatsAppMessage.chat_jid == chat_jid
-    ).delete()
+    )
+    object_keys = [row[0] for row in query.filter(WhatsAppMessage.media_object_key.isnot(None)).with_entities(WhatsAppMessage.media_object_key)]
+    query.delete()
     db.commit()
+    _delete_media_objects(object_keys)
 
 
 def get_messages_by_ids(db: Session, connection_id: int, message_ids: list[int]) -> list[WhatsAppMessage]:

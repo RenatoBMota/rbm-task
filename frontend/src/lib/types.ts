@@ -493,6 +493,10 @@ export interface WhatsAppMessage {
   is_read: boolean;
   is_processed: boolean;
   delivery_status: "sent" | "delivered" | "read" | null;
+  media_type: "image" | "video" | "audio" | "document" | "sticker" | null;
+  media_mime_type: string | null;
+  media_filename: string | null;
+  media_url: string | null;
 }
 
 export interface EmailAccount {

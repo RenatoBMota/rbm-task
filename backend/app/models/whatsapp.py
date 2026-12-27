@@ -54,6 +54,10 @@ class WhatsAppMessage(Base):
     is_processed: Mapped[bool] = mapped_column(Boolean, default=False)
     wa_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     delivery_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    media_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    media_object_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    media_mime_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    media_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

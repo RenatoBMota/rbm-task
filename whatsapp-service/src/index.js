@@ -3,7 +3,9 @@ import qrcode from "qrcode";
 import axios from "axios";
 import pino from "pino";
 import { Boom } from "@hapi/boom";
-import baileys, { useMultiFileAuthState, DisconnectReason, jidNormalizedUser, toNumber, proto } from "@whiskeysockets/baileys";
+import baileys, {
+  useMultiFileAuthState, DisconnectReason, jidNormalizedUser, toNumber, proto, downloadMediaMessage,
+} from "@whiskeysockets/baileys";
 
 const makeWASocket = baileys.default ?? baileys;
 const REVOKE_TYPE = proto.Message.ProtocolMessage.Type.REVOKE;
@@ -20,11 +22,47 @@ function revokedMessageId(msg) {
   return null;
 }
 
+const MEDIA_MESSAGE_KEYS = ["imageMessage", "videoMessage", "audioMessage", "documentMessage", "stickerMessage"];
+
+// Pulls out the one media node a message can carry, whichever type it is -
+// null for a plain-text (or unsupported) message.
+function extractMediaInfo(msg) {
+  const content = msg.message;
+  if (!content) return null;
+  for (const key of MEDIA_MESSAGE_KEYS) {
+    const node = content[key];
+    if (node) {
+      const kind = key.slice(0, -"Message".length).toLowerCase();
+      return {
+        kind,
+        mimetype: node.mimetype || null,
+        caption: node.caption || null,
+        fileName: node.fileName || null,
+        fileLength: node.fileLength ? toNumber(node.fileLength) : 0,
+        isVoiceNote: kind === "audio" && !!node.ptt,
+      };
+    }
+  }
+  return null;
+}
+
+function mediaPlaceholderText(mediaInfo) {
+  switch (mediaInfo.kind) {
+    case "image": return "📷 Imagem";
+    case "video": return "🎥 Vídeo";
+    case "sticker": return "🖼️ Figurinha";
+    case "audio": return mediaInfo.isVoiceNote ? "🎤 Mensagem de voz" : "🎵 Áudio";
+    case "document": return mediaInfo.fileName ? `📄 ${mediaInfo.fileName}` : "📄 Documento";
+    default: return "[mídia]";
+  }
+}
+
 const PORT = process.env.PORT || 4000;
 const SESSIONS_DIR = process.env.SESSIONS_DIR || "/app/sessions";
 const BACKEND_URL = process.env.BACKEND_URL || "http://backend:8000";
 const WEBHOOK_SECRET = process.env.WHATSAPP_WEBHOOK_SECRET || "";
 const AVATAR_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
 
@@ -139,6 +177,49 @@ async function forwardMessage(userId, chatJid, chatName, sender, text, timestamp
     );
   } catch (err) {
     logger.error({ err: err.message }, "failed to forward message to backend");
+  }
+}
+
+// Downloads and decrypts the media (WhatsApp media is never plaintext on the
+// wire) and forwards it as base64 alongside the rest of the message. Oversize
+// media and download failures both degrade to a plain text placeholder
+// instead of losing the message outright - better to see "📄 orçamento.pdf"
+// with no attachment than nothing at all.
+async function forwardMediaMessage(sock, userId, chatJid, chatName, sender, msg, mediaInfo, timestamp, fromMe, waMessageId) {
+  const captionOrPlaceholder = mediaInfo.caption || mediaPlaceholderText(mediaInfo);
+
+  if (mediaInfo.fileLength > MAX_MEDIA_BYTES) {
+    logger.warn({ waMessageId, fileLength: mediaInfo.fileLength }, "skipping oversized media (declared size)");
+    return forwardMessage(userId, chatJid, chatName, sender, captionOrPlaceholder, timestamp, fromMe, waMessageId);
+  }
+
+  try {
+    const buffer = await downloadMediaMessage(msg, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage });
+    if (buffer.length > MAX_MEDIA_BYTES) {
+      logger.warn({ waMessageId, length: buffer.length }, "skipping oversized media (downloaded size)");
+      return forwardMessage(userId, chatJid, chatName, sender, captionOrPlaceholder, timestamp, fromMe, waMessageId);
+    }
+    await axios.post(
+      `${BACKEND_URL}/api/v1/whatsapp/webhook/message`,
+      {
+        user_id: Number(userId),
+        chat_jid: chatJid,
+        chat_name: chatName,
+        sender,
+        text: mediaInfo.caption || "",
+        timestamp,
+        from_me: fromMe,
+        wa_message_id: waMessageId,
+        media_type: mediaInfo.kind,
+        media_mime_type: mediaInfo.mimetype,
+        media_filename: mediaInfo.fileName,
+        media_data_base64: buffer.toString("base64"),
+      },
+      { headers: { "X-Webhook-Secret": WEBHOOK_SECRET }, timeout: 30000 }
+    );
+  } catch (err) {
+    logger.error({ err: err.message, waMessageId }, "failed to download/forward media message");
+    await forwardMessage(userId, chatJid, chatName, sender, captionOrPlaceholder, timestamp, fromMe, waMessageId);
   }
 }
 
@@ -323,19 +404,33 @@ async function startSession(userId) {
     for (const msg of (messages || []).slice(0, 5000)) {
       if (!msg.message || !msg.key.remoteJid) continue;
       if (msg.key.id && revokedIds.has(msg.key.id)) continue;
+
+      const mediaInfo = extractMediaInfo(msg);
       const text = extractText(msg);
-      if (!text) continue;
+      if (!text && !mediaInfo) continue;
+
       // Merge WhatsApp's @lid-addressed copy of a 1:1 conversation into the
       // same phone-number-based chat instead of a duplicate.
       const chatJid = await resolveCanonicalJid(sock, session, msg.key.remoteJid);
       const fromMe = !!msg.key.fromMe;
       const sender = fromMe ? "Você" : msg.pushName || pushNameByJid.get(msg.key.remoteJid) || "Desconhecido";
+      const chatName = session.chats.get(chatJid) || chatDisplayName(chatJid);
+      const timestamp = toNumber(msg.messageTimestamp);
+
+      if (mediaInfo) {
+        // Sent on its own (not batched) - each one needs its own download,
+        // and a multi-megabyte batch of them would make one giant historical
+        // request fragile. Sequential by design, same as the group backfill.
+        await forwardMediaMessage(sock, key, chatJid, chatName, sender, msg, mediaInfo, timestamp, fromMe, msg.key.id);
+        continue;
+      }
+
       entries.push({
         chat_jid: chatJid,
-        chat_name: session.chats.get(chatJid) || chatDisplayName(chatJid),
+        chat_name: chatName,
         sender,
         text,
-        timestamp: toNumber(msg.messageTimestamp),
+        timestamp,
         from_me: fromMe,
       });
     }
@@ -376,8 +471,9 @@ async function startSession(userId) {
         continue;
       }
 
+      const mediaInfo = extractMediaInfo(msg);
       const text = extractText(msg);
-      if (!text) continue;
+      if (!text && !mediaInfo) continue;
 
       // Merge WhatsApp's @lid-addressed copy of a 1:1 conversation into the
       // same phone-number-based chat instead of a duplicate.
@@ -395,8 +491,13 @@ async function startSession(userId) {
         await resolveGroupName(sock, session, chatJid).catch(() => {});
       }
       const chatName = session.chats.get(chatJid);
+      const timestamp = toNumber(msg.messageTimestamp);
 
-      await forwardMessage(key, chatJid, chatName, sender, text, toNumber(msg.messageTimestamp), fromMe, msg.key.id);
+      if (mediaInfo) {
+        await forwardMediaMessage(sock, key, chatJid, chatName, sender, msg, mediaInfo, timestamp, fromMe, msg.key.id);
+      } else {
+        await forwardMessage(key, chatJid, chatName, sender, text, timestamp, fromMe, msg.key.id);
+      }
     }
   });
 

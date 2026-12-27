@@ -1,6 +1,8 @@
+import base64
 from tests.conftest import register_and_login, auth_headers, get_default_workspace_id, create_project
 from app.core.config import settings
 import app.api.v1.whatsapp as whatsapp_module
+import app.crud.whatsapp as whatsapp_crud_module
 
 
 def test_connect_creates_connection_and_calls_service(client, monkeypatch):
@@ -236,6 +238,61 @@ def test_messages_lists_history_for_a_chat(client, monkeypatch):
     assert body[0]["sender_name"] == "João"
     assert body[0]["chat_jid"] == "123@g.us"
     assert body[0]["is_processed"] is False
+
+
+def test_webhook_message_with_media_stores_and_serves_it(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected"})
+
+    uploaded = {}
+    monkeypatch.setattr(
+        whatsapp_crud_module.storage, "upload_file",
+        lambda object_key, data, content_type: uploaded.update(object_key=object_key, data=data, content_type=content_type),
+    )
+    monkeypatch.setattr(
+        whatsapp_module.storage, "get_presigned_download_url",
+        lambda object_key, expires_minutes=15: f"https://minio.local/{object_key}",
+    )
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+    client.get("/api/v1/whatsapp/status", headers=headers)
+
+    photo_bytes = b"\x89PNG\r\n\x1a\nfake-image-bytes"
+    response = client.post(
+        "/api/v1/whatsapp/webhook/message",
+        json={
+            "user_id": user_id, "chat_jid": "123@g.us", "chat_name": "Equipe",
+            "sender": "João", "text": "Segue a foto da obra", "timestamp": 1700000000,
+            "media_type": "image", "media_data_base64": base64.b64encode(photo_bytes).decode(),
+            "media_mime_type": "image/jpeg", "media_filename": None,
+        },
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+    assert response.status_code == 204
+    assert uploaded["data"] == photo_bytes
+    assert uploaded["content_type"] == "image/jpeg"
+
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert len(body) == 1
+    assert body[0]["media_type"] == "image"
+    assert body[0]["media_url"] == f"https://minio.local/{uploaded['object_key']}"
+
+
+def test_webhook_message_without_media_has_no_media_fields(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected"})
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+    client.get("/api/v1/whatsapp/status", headers=headers)
+
+    _send_webhook_message(client, user_id, "123@g.us", "Equipe", "João", "mensagem normal", 1700000000)
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert body[0]["media_type"] is None
+    assert body[0]["media_url"] is None
 
 
 def test_revoke_webhook_deletes_the_targeted_message(client, monkeypatch):

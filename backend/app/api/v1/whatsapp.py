@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
+from app.core import storage
 from app.api.deps import get_current_user
 from app.api.access import require_workspace_member
 from app.core.ai_task_extraction import suggest_tasks_for_workspace, AiNotConfiguredError, AiRequestError
@@ -141,7 +142,12 @@ def list_messages(
     # these same loaded ORM objects in place (synchronize_session="evaluate"),
     # which would otherwise make every message look already-read in this
     # same response.
-    result = [WhatsAppMessageOut.model_validate(m) for m in messages]
+    result = []
+    for m in messages:
+        out = WhatsAppMessageOut.model_validate(m)
+        if m.media_object_key:
+            out.media_url = storage.get_presigned_download_url(m.media_object_key)
+        result.append(out)
     whatsapp_crud.mark_chat_read(db, connection.id, chat_jid)
     return result
 
@@ -188,6 +194,10 @@ def receive_message(
         datetime.fromtimestamp(body.timestamp, tz=timezone.utc),
         is_from_me=body.from_me,
         wa_message_id=body.wa_message_id,
+        media_type=body.media_type,
+        media_data_base64=body.media_data_base64,
+        media_mime_type=body.media_mime_type,
+        media_filename=body.media_filename,
     )
 
 

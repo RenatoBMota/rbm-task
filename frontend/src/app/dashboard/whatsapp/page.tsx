@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Loader2, Unplug, Sparkles, Send, ArrowLeft, FolderOpen, Trash2, Search, Check, CheckCheck } from "lucide-react";
+import { MessageCircle, Loader2, Unplug, Sparkles, Send, ArrowLeft, FolderOpen, Trash2, Search, Check, CheckCheck, FileText, Download } from "lucide-react";
 import { clsx } from "clsx";
 import api from "@/lib/api";
 import { useWorkspaces } from "@/hooks/useWorkspaces";
@@ -113,6 +113,37 @@ function ChatAvatar({
         <span style={{ fontSize: size * 0.4 }}>{initials(name)}</span>
       )}
     </div>
+  );
+}
+
+function MessageMedia({ msg }: { msg: WhatsAppMessage }) {
+  if (!msg.media_type || !msg.media_url) return null;
+
+  if (msg.media_type === "image" || msg.media_type === "sticker") {
+    return (
+      <a href={msg.media_url} target="_blank" rel="noreferrer">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={msg.media_url} alt="" className="rounded-lg max-w-full max-h-72 object-contain mb-1" />
+      </a>
+    );
+  }
+  if (msg.media_type === "video") {
+    return <video controls src={msg.media_url} className="rounded-lg max-w-full max-h-72 mb-1" />;
+  }
+  if (msg.media_type === "audio") {
+    return <audio controls src={msg.media_url} className="mb-1" style={{ maxWidth: 260 }} />;
+  }
+  return (
+    <a
+      href={msg.media_url}
+      target="_blank"
+      rel="noreferrer"
+      className="flex items-center gap-2 bg-black/5 dark:bg-white/10 rounded-lg px-3 py-2 mb-1 hover:bg-black/10 dark:hover:bg-white/15 transition-colors"
+    >
+      <FileText size={20} className="shrink-0 text-slate-500" />
+      <span className="text-sm text-slate-700 dark:text-slate-200 truncate">{msg.media_filename || "Documento"}</span>
+      <Download size={16} className="shrink-0 text-slate-400 ml-auto" />
+    </a>
   );
 }
 
@@ -474,9 +505,12 @@ export default function WhatsAppPage() {
                             {msg.sender_name}
                           </div>
                         )}
-                        <div className="text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
-                          {msg.text}
-                        </div>
+                        <MessageMedia msg={msg} />
+                        {msg.text && (
+                          <div className="text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+                            {msg.text}
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-1 mt-0.5">
                           <span className="text-[10px] text-slate-400">{formatTime(msg.whatsapp_timestamp)}</span>
                           {msg.is_from_me && <DeliveryTicks status={msg.delivery_status} />}

@@ -31,6 +31,10 @@ class WhatsAppMessageOut(BaseModel):
     is_read: bool
     is_processed: bool
     delivery_status: str | None = None
+    media_type: str | None = None
+    media_mime_type: str | None = None
+    media_filename: str | None = None
+    media_url: str | None = None  # computed from media_object_key at response time, not stored
 
     model_config = {"from_attributes": True}
 
@@ -50,10 +54,16 @@ class WhatsAppWebhookMessage(BaseModel):
     chat_jid: str
     chat_name: str
     sender: str
-    text: str = Field(min_length=1, max_length=8000)
+    # Empty only for a pure-media message with no caption - the whatsapp
+    # service never forwards a message with neither text nor media.
+    text: str = Field(default="", max_length=8000)
     timestamp: int
     from_me: bool = False
     wa_message_id: str | None = None
+    media_type: str | None = None
+    media_data_base64: str | None = None
+    media_mime_type: str | None = None
+    media_filename: str | None = None
 
 
 class WhatsAppWebhookStatus(BaseModel):
