@@ -164,6 +164,17 @@ def mark_chat_read(db: Session, connection_id: int, chat_jid: str) -> None:
     db.commit()
 
 
+def delete_message_by_wa_id(db: Session, connection_id: int, wa_message_id: str) -> None:
+    # "Delete for everyone" arrives after the original message was already
+    # stored (or not at all, if it's never seen again in this process) - a
+    # no-op when there's nothing to delete is the right outcome either way.
+    db.query(WhatsAppMessage).filter(
+        WhatsAppMessage.connection_id == connection_id,
+        WhatsAppMessage.wa_message_id == wa_message_id,
+    ).delete()
+    db.commit()
+
+
 def delete_chat_messages(db: Session, connection_id: int, chat_jid: str) -> None:
     db.query(WhatsAppMessage).filter(
         WhatsAppMessage.connection_id == connection_id, WhatsAppMessage.chat_jid == chat_jid

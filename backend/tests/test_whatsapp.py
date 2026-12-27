@@ -221,6 +221,43 @@ def test_messages_lists_history_for_a_chat(client, monkeypatch):
     assert body[0]["is_processed"] is False
 
 
+def test_revoke_webhook_deletes_the_targeted_message(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected"})
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+    client.get("/api/v1/whatsapp/status", headers=headers)
+
+    _send_webhook_message(
+        client, user_id, "123@g.us", "Equipe", "João", "mensagem por engano", 1700000000,
+        wa_message_id="WA-REVOKE-1",
+    )
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert len(body) == 1
+
+    response = client.post(
+        "/api/v1/whatsapp/webhook/messages/revoke",
+        json={"user_id": user_id, "wa_message_id": "WA-REVOKE-1"},
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+    assert response.status_code == 204
+
+    body = client.get("/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers).json()
+    assert body == []
+
+
+def test_revoke_webhook_rejects_wrong_secret(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    response = client.post(
+        "/api/v1/whatsapp/webhook/messages/revoke",
+        json={"user_id": 1, "wa_message_id": "WA-1"},
+        headers={"X-Webhook-Secret": "wrong-secret"},
+    )
+    assert response.status_code == 401
+
+
 def test_opening_a_chat_marks_it_read_until_a_new_message_arrives(client, monkeypatch):
     monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
     monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected", "chats": []})

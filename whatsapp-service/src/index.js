@@ -3,9 +3,22 @@ import qrcode from "qrcode";
 import axios from "axios";
 import pino from "pino";
 import { Boom } from "@hapi/boom";
-import baileys, { useMultiFileAuthState, DisconnectReason, jidNormalizedUser } from "@whiskeysockets/baileys";
+import baileys, { useMultiFileAuthState, DisconnectReason, jidNormalizedUser, toNumber, proto } from "@whiskeysockets/baileys";
 
 const makeWASocket = baileys.default ?? baileys;
+const REVOKE_TYPE = proto.Message.ProtocolMessage.Type.REVOKE;
+
+// A "delete for everyone" shows up as a protocolMessage pointing at the
+// original message's key, not as a message of its own - extractText()
+// already returns "" for it, so it's never stored as a message itself, but
+// that alone doesn't remove whatever was already stored for the message it
+// targets. ("Delete for me" never reaches any linked device, Baileys
+// included - WhatsApp doesn't sync that action at all, by design.)
+function revokedMessageId(msg) {
+  const protocolMsg = msg.message?.protocolMessage;
+  if (protocolMsg?.type === REVOKE_TYPE && protocolMsg.key?.id) return protocolMsg.key.id;
+  return null;
+}
 
 const PORT = process.env.PORT || 4000;
 const SESSIONS_DIR = process.env.SESSIONS_DIR || "/app/sessions";
@@ -126,6 +139,18 @@ async function forwardMessageStatus(userId, waMessageId, label) {
     );
   } catch (err) {
     logger.error({ err: err.message }, "failed to forward message status to backend");
+  }
+}
+
+async function forwardMessageRevoke(userId, waMessageId) {
+  try {
+    await axios.post(
+      `${BACKEND_URL}/api/v1/whatsapp/webhook/messages/revoke`,
+      { user_id: Number(userId), wa_message_id: waMessageId },
+      { headers: { "X-Webhook-Secret": WEBHOOK_SECRET }, timeout: 10000 }
+    );
+  } catch (err) {
+    logger.error({ err: err.message }, "failed to forward message revoke to backend");
   }
 }
 
@@ -261,9 +286,19 @@ async function startSession(userId) {
       logger.warn({ err: err.message }, "group name backfill failed")
     );
 
+    // "Delete for everyone" can land anywhere in this same historical batch,
+    // including after the message it targets - scan the full list up front
+    // so a since-deleted message never gets stored in the first place.
+    const revokedIds = new Set();
+    for (const msg of messages || []) {
+      const revokedId = revokedMessageId(msg);
+      if (revokedId) revokedIds.add(revokedId);
+    }
+
     const entries = [];
     for (const msg of (messages || []).slice(0, 5000)) {
       if (!msg.message || !msg.key.remoteJid) continue;
+      if (msg.key.id && revokedIds.has(msg.key.id)) continue;
       const text = extractText(msg);
       if (!text) continue;
       // Merge WhatsApp's @lid-addressed copy of a 1:1 conversation into the
@@ -276,7 +311,7 @@ async function startSession(userId) {
         chat_name: session.chats.get(chatJid) || chatDisplayName(chatJid),
         sender,
         text,
-        timestamp: msg.messageTimestamp,
+        timestamp: toNumber(msg.messageTimestamp),
         from_me: fromMe,
       });
     }
@@ -310,6 +345,13 @@ async function startSession(userId) {
         session.sentMessageIds.delete(msg.key.id);
         continue;
       }
+
+      const revokedId = revokedMessageId(msg);
+      if (revokedId) {
+        await forwardMessageRevoke(key, revokedId);
+        continue;
+      }
+
       const text = extractText(msg);
       if (!text) continue;
 
@@ -330,7 +372,7 @@ async function startSession(userId) {
       }
       const chatName = session.chats.get(chatJid);
 
-      await forwardMessage(key, chatJid, chatName, sender, text, msg.messageTimestamp, fromMe, msg.key.id);
+      await forwardMessage(key, chatJid, chatName, sender, text, toNumber(msg.messageTimestamp), fromMe, msg.key.id);
     }
   });
 

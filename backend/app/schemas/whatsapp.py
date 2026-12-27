@@ -60,3 +60,8 @@ class WhatsAppWebhookStatus(BaseModel):
     user_id: int
     wa_message_id: str
     status: str
+
+
+class WhatsAppWebhookRevoke(BaseModel):
+    user_id: int
+    wa_message_id: str
