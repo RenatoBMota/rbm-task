@@ -23,7 +23,9 @@ class EmailAccount(Base):
 
     smtp_host: Mapped[str] = mapped_column(String(255), nullable=False)
     smtp_port: Mapped[int] = mapped_column(Integer, default=587)
-    smtp_use_tls: Mapped[bool] = mapped_column(Boolean, default=True)
+    # "none" | "starttls" (upgrade a plaintext connection, e.g. port 587) |
+    # "ssl_tls" (encrypted from the first byte, e.g. port 465).
+    smtp_encryption: Mapped[str] = mapped_column(String(16), default="starttls")
 
     username: Mapped[str] = mapped_column(String(255), nullable=False)
     password_encrypted: Mapped[str] = mapped_column(Text, nullable=False)

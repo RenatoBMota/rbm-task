@@ -9,7 +9,7 @@ ACCOUNT_PAYLOAD = {
     "imap_use_ssl": True,
     "smtp_host": "smtp.locaweb.com.br",
     "smtp_port": 587,
-    "smtp_use_tls": True,
+    "smtp_encryption": "starttls",
     "username": "renato@example.com.br",
     "password": "s3nh4-super-secreta",
     "display_name": "Renato Mota",

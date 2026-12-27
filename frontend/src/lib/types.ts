@@ -499,13 +499,15 @@ export interface WhatsAppMessage {
   media_url: string | null;
 }
 
+export type SmtpEncryption = "none" | "starttls" | "ssl_tls";
+
 export interface EmailAccount {
   imap_host: string;
   imap_port: number;
   imap_use_ssl: boolean;
   smtp_host: string;
   smtp_port: number;
-  smtp_use_tls: boolean;
+  smtp_encryption: SmtpEncryption;
   username: string;
   display_name: string | null;
   status: "disconnected" | "connected" | "error";

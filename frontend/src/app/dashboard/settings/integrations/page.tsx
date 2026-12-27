@@ -6,7 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Mail, ArrowRight, ChevronDown, Loader2, Unplug } from "lucide-react";
 import { clsx } from "clsx";
 import api from "@/lib/api";
-import type { WhatsAppStatus, EmailAccount } from "@/lib/types";
+import type { WhatsAppStatus, EmailAccount, SmtpEncryption } from "@/lib/types";
 
 const STATUS_LABEL: Record<WhatsAppStatus["status"], string> = {
   connected: "Conectado",
@@ -26,13 +26,19 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return msg || fallback;
 }
 
+const SMTP_ENCRYPTION_LABEL: Record<SmtpEncryption, string> = {
+  none: "Nenhuma",
+  starttls: "STARTTLS",
+  ssl_tls: "SSL/TLS",
+};
+
 const EMPTY_FORM = {
   imap_host: "imap.locaweb.com.br",
   imap_port: 993,
   imap_use_ssl: true,
   smtp_host: "smtp.locaweb.com.br",
   smtp_port: 587,
-  smtp_use_tls: true,
+  smtp_encryption: "starttls" as SmtpEncryption,
   username: "",
   password: "",
   display_name: "",
@@ -76,7 +82,19 @@ export default function IntegrationsPage() {
 
   function openForm() {
     setError("");
-    setForm((prev) => ({ ...prev, username: emailAccount?.username || prev.username, display_name: emailAccount?.display_name || prev.display_name }));
+    if (emailAccount) {
+      setForm((prev) => ({
+        ...prev,
+        imap_host: emailAccount.imap_host,
+        imap_port: emailAccount.imap_port,
+        imap_use_ssl: emailAccount.imap_use_ssl,
+        smtp_host: emailAccount.smtp_host,
+        smtp_port: emailAccount.smtp_port,
+        smtp_encryption: emailAccount.smtp_encryption,
+        username: emailAccount.username,
+        display_name: emailAccount.display_name || "",
+      }));
+    }
     setShowEmailForm((v) => !v);
   }
 
@@ -149,7 +167,7 @@ export default function IntegrationsPage() {
             {error && <p className="text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">{error}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-slate-500 mb-1">E-mail completo</label>
+                <label className="block text-xs text-slate-500 mb-1">Nome de usuário (e-mail completo)</label>
                 <input
                   className="input w-full"
                   placeholder="voce@seudominio.com.br"
@@ -184,6 +202,17 @@ export default function IntegrationsPage() {
                 </div>
               </div>
               <div>
+                <label className="block text-xs text-slate-500 mb-1">Criptografia IMAP</label>
+                <select
+                  className="input w-full"
+                  value={form.imap_use_ssl ? "ssl_tls" : "none"}
+                  onChange={(e) => setForm({ ...form, imap_use_ssl: e.target.value === "ssl_tls" })}
+                >
+                  <option value="ssl_tls">SSL/TLS</option>
+                  <option value="none">Nenhuma</option>
+                </select>
+              </div>
+              <div>
                 <label className="block text-xs text-slate-500 mb-1">Servidor SMTP (envio)</label>
                 <div className="flex gap-2">
                   <input
@@ -198,6 +227,23 @@ export default function IntegrationsPage() {
                     onChange={(e) => setForm({ ...form, smtp_port: Number(e.target.value) })}
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Criptografia SMTP</label>
+                <select
+                  className="input w-full"
+                  value={form.smtp_encryption}
+                  onChange={(e) => setForm({ ...form, smtp_encryption: e.target.value as SmtpEncryption })}
+                >
+                  {(Object.keys(SMTP_ENCRYPTION_LABEL) as SmtpEncryption[]).map((key) => (
+                    <option key={key} value={key}>
+                      {SMTP_ENCRYPTION_LABEL[key]}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Porta 465 costuma usar SSL/TLS · porta 587 costuma usar STARTTLS
+                </p>
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Nome de exibição (opcional)</label>

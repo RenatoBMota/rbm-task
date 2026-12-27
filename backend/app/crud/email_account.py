@@ -17,7 +17,7 @@ def upsert_account(db: Session, user_id: int, data: dict) -> EmailAccount:
         account.imap_use_ssl = data["imap_use_ssl"]
         account.smtp_host = data["smtp_host"]
         account.smtp_port = data["smtp_port"]
-        account.smtp_use_tls = data["smtp_use_tls"]
+        account.smtp_encryption = data["smtp_encryption"]
         account.username = data["username"]
         account.password_encrypted = encrypted_password
         account.display_name = data.get("display_name")
@@ -31,7 +31,7 @@ def upsert_account(db: Session, user_id: int, data: dict) -> EmailAccount:
             imap_use_ssl=data["imap_use_ssl"],
             smtp_host=data["smtp_host"],
             smtp_port=data["smtp_port"],
-            smtp_use_tls=data["smtp_use_tls"],
+            smtp_encryption=data["smtp_encryption"],
             username=data["username"],
             password_encrypted=encrypted_password,
             display_name=data.get("display_name"),

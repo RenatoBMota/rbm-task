@@ -125,10 +125,15 @@ def send_via_account(account, to: str, subject: str, body: str) -> None:
     message.set_content(body)
 
     try:
-        with smtplib.SMTP(account.smtp_host, account.smtp_port, timeout=_TIMEOUT) as server:
-            if account.smtp_use_tls:
-                server.starttls()
-            server.login(account.username, password)
-            server.send_message(message)
+        if account.smtp_encryption == "ssl_tls":
+            with smtplib.SMTP_SSL(account.smtp_host, account.smtp_port, timeout=_TIMEOUT) as server:
+                server.login(account.username, password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(account.smtp_host, account.smtp_port, timeout=_TIMEOUT) as server:
+                if account.smtp_encryption == "starttls":
+                    server.starttls()
+                server.login(account.username, password)
+                server.send_message(message)
     except (smtplib.SMTPException, OSError) as exc:
         raise EmailConnectionError(f"Falha ao enviar e-mail: {exc}") from exc

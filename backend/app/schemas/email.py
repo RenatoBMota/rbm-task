@@ -1,5 +1,8 @@
 from datetime import datetime
+from typing import Literal
 from pydantic import BaseModel, Field, EmailStr
+
+SmtpEncryption = Literal["none", "starttls", "ssl_tls"]
 
 
 class EmailAccountIn(BaseModel):
@@ -8,7 +11,7 @@ class EmailAccountIn(BaseModel):
     imap_use_ssl: bool = True
     smtp_host: str = Field(min_length=1, max_length=255)
     smtp_port: int = Field(default=587, ge=1, le=65535)
-    smtp_use_tls: bool = True
+    smtp_encryption: SmtpEncryption = "starttls"
     username: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=1, max_length=512)
     display_name: str | None = None
@@ -20,7 +23,7 @@ class EmailAccountOut(BaseModel):
     imap_use_ssl: bool
     smtp_host: str
     smtp_port: int
-    smtp_use_tls: bool
+    smtp_encryption: SmtpEncryption
     username: str
     display_name: str | None
     status: str
