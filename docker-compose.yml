@@ -91,6 +91,7 @@ services:
       SESSIONS_DIR: /app/sessions
       BACKEND_URL: http://backend:8000
       WHATSAPP_WEBHOOK_SECRET: ${WHATSAPP_WEBHOOK_SECRET:-changeme-generate-a-random-secret}
+      LOG_LEVEL: ${WHATSAPP_LOG_LEVEL:-warn}
     volumes:
       - whatsapp_sessions:/app/sessions
     depends_on:
