@@ -3,7 +3,7 @@ import qrcode from "qrcode";
 import axios from "axios";
 import pino from "pino";
 import { Boom } from "@hapi/boom";
-import baileys, { useMultiFileAuthState, DisconnectReason } from "@whiskeysockets/baileys";
+import baileys, { useMultiFileAuthState, DisconnectReason, jidNormalizedUser } from "@whiskeysockets/baileys";
 
 const makeWASocket = baileys.default ?? baileys;
 
@@ -64,16 +64,19 @@ async function backfillGroupNames(sock, session, jids) {
 // WhatsApp is migrating 1:1 identities to an opaque "@lid" address in
 // parallel with the phone-number "@s.whatsapp.net" one, and can deliver the
 // same conversation under both - Baileys sees them as two unrelated chats.
-// Resolve @lid back to the phone-number jid via WhatsApp's own contact
-// lookup so messages land in the one real chat instead of a duplicate.
+// Resolve @lid back to the phone-number jid so messages land in the one real
+// chat instead of a duplicate. sock.onWhatsApp() looks like the obvious way
+// to do this but Baileys 7.x explicitly refuses @lid input there ("LIDs are
+// not supported with onWhatsApp"); the actual mapping it keeps internally
+// (synced from WhatsApp's own history-sync payload, used to migrate signal
+// sessions) is queryable via signalRepository.lidMapping instead.
 async function resolveCanonicalJid(sock, session, jid) {
   if (!jid || !jid.endsWith("@lid")) return jid;
   if (session.lidToPhone.has(jid)) return session.lidToPhone.get(jid);
   let resolved = jid;
   try {
-    const results = await sock.onWhatsApp(jid);
-    const match = results?.find((r) => r.jid && !r.jid.endsWith("@lid"));
-    if (match?.jid) resolved = match.jid;
+    const pn = await sock.signalRepository.lidMapping.getPNForLID(jid);
+    if (pn) resolved = jidNormalizedUser(pn);
   } catch (err) {
     logger.warn({ err: err.message, jid }, "failed to resolve @lid to a phone-number jid");
   }
@@ -248,6 +251,16 @@ async function startSession(userId) {
       setChatName(session, canonicalJid, name);
     }
 
+    // Resolve group subjects before building the entries below - chat_name
+    // there is read from session.chats and stored permanently per message, so
+    // doing this backfill afterwards (as a fire-and-forget) would already be
+    // too late: every historical message of a not-yet-named group would be
+    // saved with the raw-JID fallback forever, with no later correction.
+    const groupJids = (chats || []).map((c) => c.id).filter((id) => id?.endsWith("@g.us"));
+    await backfillGroupNames(sock, session, groupJids).catch((err) =>
+      logger.warn({ err: err.message }, "group name backfill failed")
+    );
+
     const entries = [];
     for (const msg of (messages || []).slice(0, 5000)) {
       if (!msg.message || !msg.key.remoteJid) continue;
@@ -268,13 +281,6 @@ async function startSession(userId) {
       });
     }
     forwardMessagesBulk(key, entries);
-
-    // Fetch real subjects for every synced group directly - don't block the
-    // message/chat forwarding above on it, names just update a bit later.
-    const groupJids = (chats || []).map((c) => c.id).filter((id) => id?.endsWith("@g.us"));
-    backfillGroupNames(sock, session, groupJids).catch((err) =>
-      logger.warn({ err: err.message }, "group name backfill failed")
-    );
   });
 
   sock.ev.on("contacts.upsert", (contacts) => {
@@ -317,7 +323,10 @@ async function startSession(userId) {
       const realChatName = !chatJid.endsWith("@g.us") && !fromMe ? msg.pushName : undefined;
       setChatName(session, chatJid, realChatName);
       if (chatJid.endsWith("@g.us") && !hasRealName(session, chatJid)) {
-        resolveGroupName(sock, session, chatJid).catch(() => {});
+        // Awaited: forwardMessage below reads session.chats right after and
+        // stores it permanently - a fire-and-forget fetch here would lose the
+        // race for this (often the group's very first synced) message.
+        await resolveGroupName(sock, session, chatJid).catch(() => {});
       }
       const chatName = session.chats.get(chatJid);
 

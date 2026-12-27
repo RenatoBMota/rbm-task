@@ -22,6 +22,12 @@ router = APIRouter(prefix="/whatsapp", tags=["whatsapp"])
 _TIMEOUT = 10.0
 
 
+def _is_unresolved_name(name: str, jid: str) -> bool:
+    # Mirrors the whatsapp-service's chatDisplayName() fallback: a chat whose
+    # name is still just its own JID's local part never got a real name.
+    return name == jid.split("@")[0]
+
+
 def _sortable_datetime(value: datetime | None) -> datetime:
     # SQLite (used in tests) returns naive datetimes even for timezone=True
     # columns, while Postgres returns aware ones - normalize so sorting
@@ -91,6 +97,14 @@ def list_chats(db: Session = Depends(get_db), current_user: User = Depends(get_c
                 "last_message_at": None,
                 "unread_count": 0,
             }
+        elif _is_unresolved_name(summaries[chat["jid"]]["name"], chat["jid"]) and not _is_unresolved_name(
+            chat["name"], chat["jid"]
+        ):
+            # The live service may have since resolved a contact/group name
+            # that was still unknown when older messages were stored (e.g.
+            # a group subject fetched after the fact) - prefer it over the
+            # raw-JID fallback baked into those older rows.
+            summaries[chat["jid"]]["name"] = chat["name"]
 
     ordered = sorted(summaries.values(), key=lambda s: _sortable_datetime(s["last_message_at"]), reverse=True)
     return [WhatsAppChatSummary(**s) for s in ordered]
