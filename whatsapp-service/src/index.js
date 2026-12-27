@@ -46,6 +46,32 @@ function extractMediaInfo(msg) {
   return null;
 }
 
+// The jid that actually sent a message: the participant inside a group, or
+// the other side of the conversation in a 1:1 chat.
+function senderJidFor(msg) {
+  return msg.key.participant || msg.key.remoteJid;
+}
+
+function rememberSenderName(session, msg) {
+  if (msg.pushName && !msg.key.fromMe) {
+    session.senderNames.set(senderJidFor(msg), msg.pushName);
+  }
+}
+
+function resolveSenderName(session, chatJid, msg, fromMe) {
+  if (fromMe) return "Você";
+  if (msg.pushName) return msg.pushName;
+  if (chatJid.endsWith("@g.us")) {
+    // A group has many possible senders - fall back to whichever pushName
+    // we've last seen from this specific participant.
+    return session.senderNames.get(senderJidFor(msg)) || "Desconhecido";
+  }
+  // A 1:1 chat has exactly one possible sender: the chat itself, already
+  // named via contacts/pushName/@lid resolution - no reason to ever show
+  // "Desconhecido" here just because this one message lacks its own pushName.
+  return session.chats.get(chatJid) || "Desconhecido";
+}
+
 function mediaPlaceholderText(mediaInfo) {
   switch (mediaInfo.kind) {
     case "image": return "📷 Imagem";
@@ -299,6 +325,11 @@ async function startSession(userId) {
     sentMessageIds: new Set(),
     lidToPhone: new Map(),
     avatarCache: new Map(),
+    // Last known pushName per sender jid (the participant inside a group, or
+    // the other side of a 1:1 chat) - a pushName only rides on the specific
+    // message that happened to carry it, so without this a group member's
+    // name shows up as "Desconhecido" on every message that didn't.
+    senderNames: new Map(),
   };
   sessions.set(key, session);
 
@@ -413,8 +444,9 @@ async function startSession(userId) {
       // same phone-number-based chat instead of a duplicate.
       const chatJid = await resolveCanonicalJid(sock, session, msg.key.remoteJid);
       const fromMe = !!msg.key.fromMe;
-      const sender = fromMe ? "Você" : msg.pushName || pushNameByJid.get(msg.key.remoteJid) || "Desconhecido";
       const chatName = session.chats.get(chatJid) || chatDisplayName(chatJid);
+      rememberSenderName(session, msg);
+      const sender = resolveSenderName(session, chatJid, msg, fromMe);
       const timestamp = toNumber(msg.messageTimestamp);
 
       if (mediaInfo) {
@@ -479,7 +511,6 @@ async function startSession(userId) {
       // same phone-number-based chat instead of a duplicate.
       const chatJid = await resolveCanonicalJid(sock, session, msg.key.remoteJid);
       const fromMe = !!msg.key.fromMe;
-      const sender = fromMe ? "Você" : msg.pushName || "Desconhecido";
       // A sender's pushName is a real name only for 1:1 chats - for groups
       // it's just who's talking, not the group's name.
       const realChatName = !chatJid.endsWith("@g.us") && !fromMe ? msg.pushName : undefined;
@@ -490,6 +521,8 @@ async function startSession(userId) {
         // race for this (often the group's very first synced) message.
         await resolveGroupName(sock, session, chatJid).catch(() => {});
       }
+      rememberSenderName(session, msg);
+      const sender = resolveSenderName(session, chatJid, msg, fromMe);
       const chatName = session.chats.get(chatJid);
       const timestamp = toNumber(msg.messageTimestamp);
 
