@@ -31,7 +31,14 @@ class EmailAccount(Base):
     password_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    status: Mapped[EmailAccountStatus] = mapped_column(Enum(EmailAccountStatus), default=EmailAccountStatus.DISCONNECTED)
+    # The "emailaccountstatus" Postgres enum type stores the lowercase
+    # .value strings ("disconnected", not "DISCONNECTED"), unlike every
+    # other enum column in this app - values_callable keeps SQLAlchemy's
+    # default (member .name) from being sent instead.
+    status: Mapped[EmailAccountStatus] = mapped_column(
+        Enum(EmailAccountStatus, values_callable=lambda obj: [e.value for e in obj]),
+        default=EmailAccountStatus.DISCONNECTED,
+    )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_uid: Mapped[int | None] = mapped_column(Integer, nullable=True)
