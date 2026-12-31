@@ -51,13 +51,15 @@ def delete_workspace(db: Session, workspace: Workspace) -> None:
     # crud.project at package load time.
     from app.crud.project import delete_project_dependents
 
-    # Standalone tasks (no project) aren't reached by a project's own
-    # cascade; subtasks of any top-level task deleted here are handled by
-    # the tasks table's own ON DELETE CASCADE on parent_id.
-    standalone_tasks = db.query(Task).filter(
-        Task.workspace_id == workspace.id, Task.project_id == None, Task.parent_id == None
+    # Driven by workspace_id alone, not "has no project_id" - a task's
+    # project_id can point at a project that isn't (or isn't anymore) in
+    # this same workspace, so splitting this into "standalone" vs. "goes
+    # with its project" missed those. Subtasks of whatever's deleted here
+    # cascade via tasks.parent_id's own ON DELETE CASCADE.
+    top_level_tasks = db.query(Task).filter(
+        Task.workspace_id == workspace.id, Task.parent_id == None
     ).all()
-    for task in standalone_tasks:
+    for task in top_level_tasks:
         db.delete(task)
 
     projects = db.query(Project).filter(Project.workspace_id == workspace.id).all()
