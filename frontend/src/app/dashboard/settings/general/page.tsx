@@ -26,8 +26,8 @@ export default function WorkspaceSettingsPage() {
   const { workspaces, currentWorkspace, currentWorkspaceId } = useWorkspaces();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkspaceRole>("member");
+  const [deleteTargetId, setDeleteTargetId] = useState<number | "">("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
   const { data: members = [] } = useQuery<WorkspaceMember[]>({
     queryKey: ["workspace-members", currentWorkspaceId],
@@ -56,19 +56,19 @@ export default function WorkspaceSettingsPage() {
   });
 
   const deleteWorkspace = useMutation({
-    mutationFn: () => api.delete(`/workspaces/${currentWorkspaceId}`),
-    onSuccess: () => {
+    mutationFn: (id: number) => api.delete(`/workspaces/${id}`),
+    onSuccess: (_data, deletedId) => {
       setShowDeleteConfirm(false);
-      setDeleteConfirmText("");
+      setDeleteTargetId("");
       qc.invalidateQueries({ queryKey: ["workspaces"] });
-      router.replace("/dashboard");
+      if (deletedId === currentWorkspaceId) router.replace("/dashboard");
     },
   });
 
   const canManage = currentWorkspace?.my_role === "owner" || currentWorkspace?.my_role === "admin";
   const isOwner = currentWorkspace?.my_role === "owner";
-  const ownedWorkspacesCount = workspaces.filter((w) => w.my_role === "owner").length;
-  const isOnlyOwnedWorkspace = isOwner && ownedWorkspacesCount <= 1;
+  const otherOwnedWorkspaces = workspaces.filter((w) => w.my_role === "owner" && w.id !== currentWorkspaceId);
+  const deleteTarget = otherOwnedWorkspaces.find((w) => w.id === deleteTargetId) || null;
 
   return (
     <div>
@@ -161,41 +161,46 @@ export default function WorkspaceSettingsPage() {
             <AlertTriangle size={16} /> Zona de perigo
           </h2>
           <p className="text-sm text-slate-500 mb-4">
-            Exclui esta área de trabalho e tudo dentro dela — projetos, tarefas, quadros, e outros dados. Essa ação
-            não pode ser desfeita.
+            Exclui uma área de trabalho (de outra que não a atual) e tudo dentro dela — projetos, tarefas, quadros, e
+            outros dados. Essa ação não pode ser desfeita.
           </p>
-          {isOnlyOwnedWorkspace ? (
+          {otherOwnedWorkspaces.length === 0 ? (
             <p className="text-xs text-slate-400">
-              Essa é sua única área de trabalho — crie outra antes de poder excluí-la.
+              Você só tem esta área de trabalho — crie outra para poder excluir alguma.
             </p>
           ) : (
-            <button
-              className="text-red-600 hover:text-red-700 text-sm font-medium flex items-center gap-1.5"
-              onClick={() => setShowDeleteConfirm(true)}
-            >
-              <Trash2 size={15} /> Excluir área de trabalho
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="input w-56 text-sm"
+                value={deleteTargetId}
+                onChange={(e) => setDeleteTargetId(e.target.value ? Number(e.target.value) : "")}
+              >
+                <option value="">Escolha uma área de trabalho</option>
+                {otherOwnedWorkspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="text-red-600 hover:text-red-700 text-sm font-medium flex items-center gap-1.5 disabled:opacity-40 disabled:hover:text-red-600"
+                disabled={!deleteTargetId}
+                onClick={() => setShowDeleteConfirm(true)}
+              >
+                <Trash2 size={15} /> Excluir
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {showDeleteConfirm && (
+      {showDeleteConfirm && deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
           <div className="card p-5 max-w-sm w-full">
             <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-1">Excluir área de trabalho</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Isso vai apagar <strong>{currentWorkspace?.name}</strong> e tudo dentro dela, permanentemente. Para
-              confirmar, selecione o nome da área de trabalho abaixo.
+              Isso vai apagar <strong>{deleteTarget.name}</strong> e tudo dentro dela, permanentemente. Tem certeza?
             </p>
-            <select
-              className="input w-full mt-3"
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              autoFocus
-            >
-              <option value="">Selecione para confirmar</option>
-              <option value={currentWorkspace?.name}>{currentWorkspace?.name}</option>
-            </select>
             {deleteWorkspace.isError && (
               <p className="text-sm text-red-600 mt-2">
                 {extractErrorMessage(deleteWorkspace.error, "Não foi possível excluir. Tente novamente.")}
@@ -205,17 +210,14 @@ export default function WorkspaceSettingsPage() {
               <button
                 className="btn-secondary text-sm"
                 disabled={deleteWorkspace.isPending}
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setDeleteConfirmText("");
-                }}
+                onClick={() => setShowDeleteConfirm(false)}
               >
                 Cancelar
               </button>
               <button
                 className="bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-3 py-1.5 rounded-lg disabled:opacity-60"
-                disabled={deleteConfirmText !== currentWorkspace?.name || deleteWorkspace.isPending}
-                onClick={() => deleteWorkspace.mutate()}
+                disabled={deleteWorkspace.isPending}
+                onClick={() => deleteWorkspace.mutate(deleteTarget.id)}
               >
                 {deleteWorkspace.isPending ? "Excluindo..." : "Excluir definitivamente"}
               </button>
