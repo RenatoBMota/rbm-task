@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, CheckCircle2, Circle, Trash2, X } from "lucide-react";
 import api from "@/lib/api";
@@ -41,48 +41,28 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR");
 }
 
-function referenceDate(task: Task): Date | null {
-  const iso = task.start_date || task.due_date;
-  return iso ? new Date(iso) : null;
-}
+type QuickFilter = "atrasadas" | "hoje" | "amanha";
+
+const QUICK_FILTERS: { key: QuickFilter; label: string }[] = [
+  { key: "atrasadas", label: "Atrasado" },
+  { key: "hoje", label: "Hoje" },
+  { key: "amanha", label: "Amanhã" },
+];
 
 function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-const BUCKET_ORDER = ["atrasadas", "hoje", "amanha", "semana", "depois", "sem_data"] as const;
-type BucketKey = (typeof BUCKET_ORDER)[number];
-
-const BUCKET_LABELS: Record<BucketKey, string> = {
-  atrasadas: "Atrasadas",
-  hoje: "Hoje",
-  amanha: "Amanhã",
-  semana: "Esta semana",
-  depois: "Mais tarde",
-  sem_data: "Sem data",
-};
-
-function bucketFor(task: Task, today: Date): BucketKey {
-  const ref = referenceDate(task);
-  if (!ref) return "sem_data";
-  const day = startOfDay(ref);
-  const diffDays = Math.round((day.getTime() - today.getTime()) / 86400000);
-  if (diffDays < 0) return "atrasadas";
-  if (diffDays === 0) return "hoje";
-  if (diffDays === 1) return "amanha";
-  if (diffDays <= 7) return "semana";
-  return "depois";
-}
-
-function groupByDate(tasks: Task[]): { key: BucketKey; tasks: Task[] }[] {
+function quickFilterRange(filter: QuickFilter): { after?: string; before?: string } {
   const today = startOfDay(new Date());
-  const buckets = new Map<BucketKey, Task[]>();
-  for (const task of tasks) {
-    const key = bucketFor(task, today);
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key)!.push(task);
+  if (filter === "atrasadas") {
+    return { before: new Date(today.getTime() - 1).toISOString() };
   }
-  return BUCKET_ORDER.filter((key) => buckets.has(key)).map((key) => ({ key, tasks: buckets.get(key)! }));
+  const offset = filter === "hoje" ? 0 : 1;
+  const start = new Date(today);
+  start.setDate(start.getDate() + offset);
+  const end = new Date(start.getTime() + 86400000 - 1);
+  return { after: start.toISOString(), before: end.toISOString() };
 }
 
 export default function TasksPage() {
@@ -92,9 +72,23 @@ export default function TasksPage() {
   const [priorityFilter, setPriorityFilter] = useState("");
   const [dueFrom, setDueFrom] = useState("");
   const [dueTo, setDueTo] = useState("");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter | null>("hoje");
   const { currentWorkspaceId } = useWorkspaces();
 
-  const hasFilters = !!priorityFilter || !!dueFrom || !!dueTo;
+  const hasCustomRange = !!dueFrom || !!dueTo;
+  const hasFilters = !!priorityFilter || hasCustomRange;
+
+  function selectQuickFilter(filter: QuickFilter) {
+    setQuickFilter(filter);
+    setDueFrom("");
+    setDueTo("");
+  }
+
+  function updateCustomRange(next: { from?: string; to?: string }) {
+    setQuickFilter(null);
+    if (next.from !== undefined) setDueFrom(next.from);
+    if (next.to !== undefined) setDueTo(next.to);
+  }
 
   const { data: projects = EMPTY_PROJECTS } = useQuery<Project[]>({
     queryKey: ["projects", currentWorkspaceId],
@@ -102,30 +96,36 @@ export default function TasksPage() {
     enabled: !!currentWorkspaceId,
   });
 
+  const activeRange = quickFilter
+    ? quickFilterRange(quickFilter)
+    : {
+        after: dueFrom ? new Date(`${dueFrom}T00:00:00`).toISOString() : undefined,
+        before: dueTo ? new Date(`${dueTo}T23:59:59`).toISOString() : undefined,
+      };
+
   const filterParams = {
     workspace_id: currentWorkspaceId,
     priority: priorityFilter || undefined,
-    ref_after: dueFrom ? new Date(`${dueFrom}T00:00:00`).toISOString() : undefined,
-    ref_before: dueTo ? new Date(`${dueTo}T23:59:59`).toISOString() : undefined,
+    ref_after: activeRange.after,
+    ref_before: activeRange.before,
     limit: LIST_LIMIT,
   };
 
   const { data: pending = EMPTY_TASKS, isLoading: pendingLoading } = useQuery<Task[]>({
-    queryKey: ["tasks", "pending", currentWorkspaceId, priorityFilter, dueFrom, dueTo],
+    queryKey: ["tasks", "pending", currentWorkspaceId, priorityFilter, quickFilter, dueFrom, dueTo],
     queryFn: () =>
       api.get("/tasks", { params: { ...filterParams, is_completed: false } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
   const { data: completed = EMPTY_TASKS, isLoading: completedLoading } = useQuery<Task[]>({
-    queryKey: ["tasks", "completed", currentWorkspaceId, priorityFilter, dueFrom, dueTo],
+    queryKey: ["tasks", "completed", currentWorkspaceId, priorityFilter, quickFilter, dueFrom, dueTo],
     queryFn: () =>
       api.get("/tasks", { params: { ...filterParams, is_completed: true } }).then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
   const isLoading = pendingLoading || completedLoading;
-  const pendingBuckets = useMemo(() => groupByDate(pending), [pending]);
 
   const toggleMutation = useMutation({
     mutationFn: ({ id, is_completed }: { id: number; is_completed: boolean }) =>
@@ -147,6 +147,25 @@ export default function TasksPage() {
         </button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        {QUICK_FILTERS.map(({ key, label }) => (
+          <button
+            key={key}
+            onClick={() => selectQuickFilter(key)}
+            className={clsx(
+              "px-3 py-1.5 rounded-full text-sm font-medium border transition-colors",
+              quickFilter === key
+                ? key === "atrasadas"
+                  ? "bg-red-600 border-red-600 text-white"
+                  : "bg-primary-600 border-primary-600 text-white"
+                : "border-surface-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary-300"
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2 mb-5">
         <select
           className="input py-1.5 text-sm w-36"
@@ -164,7 +183,7 @@ export default function TasksPage() {
           type="date"
           className="input py-1.5 text-sm"
           value={dueFrom}
-          onChange={(e) => setDueFrom(e.target.value)}
+          onChange={(e) => updateCustomRange({ from: e.target.value })}
           title="Data de início (ou prazo, se não tiver início)"
         />
         <span className="text-slate-400 text-sm">até</span>
@@ -172,7 +191,7 @@ export default function TasksPage() {
           type="date"
           className="input py-1.5 text-sm"
           value={dueTo}
-          onChange={(e) => setDueTo(e.target.value)}
+          onChange={(e) => updateCustomRange({ to: e.target.value })}
           title="Data final"
         />
         {hasFilters && (
@@ -182,6 +201,7 @@ export default function TasksPage() {
               setPriorityFilter("");
               setDueFrom("");
               setDueTo("");
+              setQuickFilter("hoje");
             }}
           >
             <X size={13} /> Limpar filtros
@@ -202,32 +222,24 @@ export default function TasksPage() {
 
       {isLoading ? (
         <p className="text-slate-400">Carregando...</p>
-      ) : pending.length === 0 && completed.length === 0 && hasFilters ? (
-        <p className="text-slate-400 text-sm">Nenhuma tarefa encontrada para esses filtros.</p>
+      ) : pending.length === 0 && completed.length === 0 ? (
+        <p className="text-slate-400 text-sm">
+          {quickFilter === "atrasadas"
+            ? "Nenhuma tarefa atrasada. 🎉"
+            : "Nenhuma tarefa encontrada para esses filtros."}
+        </p>
       ) : (
         <div className="space-y-6">
-          <div>
-            <h2 className="text-sm font-semibold mb-3 text-slate-700 dark:text-slate-300">
-              Pendentes ({pending.length})
-            </h2>
-            {pendingBuckets.length === 0 ? (
-              <p className="text-slate-400 text-sm">Nenhuma tarefa pendente. 🎉</p>
-            ) : (
-              <div className="space-y-5">
-                {pendingBuckets.map(({ key, tasks }) => (
-                  <TaskGroup
-                    key={key}
-                    title={`${BUCKET_LABELS[key]} (${tasks.length})`}
-                    tasks={tasks}
-                    overdue={key === "atrasadas"}
-                    onToggle={(id) => toggleMutation.mutate({ id, is_completed: true })}
-                    onDelete={(id) => deleteMutation.mutate(id)}
-                    onSelect={setSelectedTaskId}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+          {pending.length > 0 && (
+            <TaskGroup
+              title={`Pendentes (${pending.length})`}
+              tasks={pending}
+              overdue={quickFilter === "atrasadas"}
+              onToggle={(id) => toggleMutation.mutate({ id, is_completed: true })}
+              onDelete={(id) => deleteMutation.mutate(id)}
+              onSelect={setSelectedTaskId}
+            />
+          )}
           {completed.length > 0 && (
             <TaskGroup
               title={`Concluídas (${completed.length})`}

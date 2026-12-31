@@ -185,15 +185,17 @@ export default function WorkspaceSettingsPage() {
             <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-1">Excluir área de trabalho</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300">
               Isso vai apagar <strong>{currentWorkspace?.name}</strong> e tudo dentro dela, permanentemente. Para
-              confirmar, digite o nome da área de trabalho abaixo.
+              confirmar, selecione o nome da área de trabalho abaixo.
             </p>
-            <input
+            <select
               className="input w-full mt-3"
-              placeholder={currentWorkspace?.name}
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               autoFocus
-            />
+            >
+              <option value="">Selecione para confirmar</option>
+              <option value={currentWorkspace?.name}>{currentWorkspace?.name}</option>
+            </select>
             {deleteWorkspace.isError && (
               <p className="text-sm text-red-600 mt-2">
                 {extractErrorMessage(deleteWorkspace.error, "Não foi possível excluir. Tente novamente.")}
