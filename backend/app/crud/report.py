@@ -138,6 +138,15 @@ def build_recap(
 ) -> dict:
     now = datetime.now(timezone.utc)
     start, end, prev_start, prev_end = _period_bounds(period, now, custom_start, custom_end)
+    # The compared columns are stored in UTC - converting the (business
+    # timezone) bounds to UTC here, for filtering only, keeps the comparison
+    # correct under backends like SQLite that compare datetimes as plain ISO
+    # strings rather than real instants, where two different UTC offsets near
+    # a day boundary can otherwise sort in the wrong order. period_start/
+    # period_end in the response below still use the original, business-
+    # timezone values.
+    start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    prev_start_utc, prev_end_utc = prev_start.astimezone(timezone.utc), prev_end.astimezone(timezone.utc)
     project_ids = [p.id for p in db.query(Project.id).filter(Project.workspace_id == workspace_id).all()]
 
     if not project_ids:
@@ -158,9 +167,9 @@ def build_recap(
             Task.completed_at >= a, Task.completed_at < b,
         ).count()
 
-    tasks_created = count_created(start, end)
-    tasks_completed = count_completed(start, end)
-    prev_completed = count_completed(prev_start, prev_end)
+    tasks_created = count_created(start_utc, end_utc)
+    tasks_completed = count_completed(start_utc, end_utc)
+    prev_completed = count_completed(prev_start_utc, prev_end_utc)
 
     tasks_overdue = db.query(Task).filter(
         Task.project_id.in_(project_ids), Task.is_completed == False,
@@ -171,7 +180,7 @@ def build_recap(
         db.query(Task.assignee_id, func.count(Task.id))
         .filter(
             Task.project_id.in_(project_ids), Task.is_completed == True,
-            Task.completed_at >= start, Task.completed_at < end, Task.assignee_id != None,
+            Task.completed_at >= start_utc, Task.completed_at < end_utc, Task.assignee_id != None,
         )
         .group_by(Task.assignee_id)
         .order_by(func.count(Task.id).desc())

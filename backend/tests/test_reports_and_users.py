@@ -124,6 +124,48 @@ def test_workspace_recap_counts_created_completed_overdue(client):
     assert any(c["completed_count"] >= 1 for c in body["top_contributors"])
 
 
+def test_daily_recap_handles_utc_sao_paulo_day_boundary_mismatch(client, monkeypatch):
+    # Same class of bug as completed-today: 00:21 UTC on the 31st is still
+    # 21:21 on the 30th in America/Sao_Paulo (UTC-3), so a task completed at
+    # this instant must still count in the "daily" recap for the 30th.
+    import app.crud.report as report_module
+    import app.crud.task as task_module
+    import app.models.task as task_model_module
+
+    fixed_now = datetime(2026, 12, 31, 0, 21, 0, tzinfo=timezone.utc)
+
+    class _FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz else fixed_now.replace(tzinfo=None)
+
+    # Every module that stamps created_at/completed_at (or computes "now" for
+    # the recap window) must agree on the same frozen clock, or the task's
+    # real timestamps and the recap's fake "now" would simply land on
+    # whatever the actual wall-clock date happens to be during the test run.
+    monkeypatch.setattr(report_module, "datetime", _FixedDateTime)
+    monkeypatch.setattr(task_module, "datetime", _FixedDateTime)
+    monkeypatch.setattr(task_model_module, "datetime", _FixedDateTime)
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = create_project(client, headers, workspace_id)
+
+    done_task = client.post(
+        "/api/v1/tasks", json={"title": "Feita perto da virada", "project_id": project["id"]}, headers=headers
+    ).json()
+    client.put(f"/api/v1/tasks/{done_task['id']}", json={"is_completed": True}, headers=headers)
+
+    response = client.get(
+        f"/api/v1/reports/workspaces/{workspace_id}/recap", params={"period": "daily"}, headers=headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tasks_created"] >= 1
+    assert body["tasks_completed"] >= 1
+
+
 def test_workspace_recap_rejects_invalid_period(client):
     token = register_and_login(client)
     headers = auth_headers(token)

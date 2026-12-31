@@ -134,9 +134,14 @@ def get_today_tasks(db: Session, user_id: int, workspace_id: int | None = None) 
     now_local = datetime.now(timezone.utc).astimezone(BUSINESS_TZ)
     today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
+    # Compared columns are stored in UTC - converting the bounds to UTC here
+    # (same instants, just re-expressed) keeps the comparison correct under
+    # backends like SQLite that compare datetimes as plain ISO strings rather
+    # than real instants, where two different UTC offsets near a day boundary
+    # can otherwise sort in the wrong order.
     query = db.query(Task).filter(
         Task.assignee_id == user_id,
-        _REF_DATE <= today_end,
+        _REF_DATE <= today_end.astimezone(timezone.utc),
         Task.is_completed == False,
     )
     if workspace_id:
@@ -151,8 +156,8 @@ def get_completed_today_tasks(db: Session, user_id: int, workspace_id: int | Non
     query = db.query(Task).filter(
         Task.assignee_id == user_id,
         Task.is_completed == True,
-        Task.completed_at >= today_start,
-        Task.completed_at <= today_end,
+        Task.completed_at >= today_start.astimezone(timezone.utc),
+        Task.completed_at <= today_end.astimezone(timezone.utc),
     )
     if workspace_id:
         query = query.filter(Task.workspace_id == workspace_id)
