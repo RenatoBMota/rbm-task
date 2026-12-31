@@ -1,3 +1,4 @@
+import fs from "fs/promises";
 import express from "express";
 import qrcode from "qrcode";
 import axios from "axios";
@@ -106,11 +107,25 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://backend:8000";
 const WEBHOOK_SECRET = process.env.WHATSAPP_WEBHOOK_SECRET || "";
 const AVATAR_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
+// A resume attempt that never reaches "open" this many times in a row means
+// the stored credentials are dead (phone unlinked the device, WhatsApp
+// revoked the session, etc.) - past this point retrying is pointless, since
+// it'll fail with the exact same error forever, requiring someone to notice
+// and manually wipe the session's files on the server to get a fresh QR.
+const MAX_RESUME_FAILURES = 3;
 
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
 
 /** userId (string) -> { sock, status, qr, phone, chats: Map<jid, name> } */
 const sessions = new Map();
+/** userId (string) -> consecutive resume failures since the last successful connection */
+const resumeFailureCounts = new Map();
+
+async function clearSessionFiles(key) {
+  await fs.rm(`${SESSIONS_DIR}/${key}`, { recursive: true, force: true }).catch((err) => {
+    logger.warn({ key, err: err.message }, "failed to clear session files");
+  });
+}
 
 function getSession(userId) {
   return sessions.get(String(userId));
@@ -367,6 +382,7 @@ async function startSession(userId) {
       session.status = "connected";
       session.qr = null;
       session.phone = sock.user?.id?.split(":")[0] ?? null;
+      resumeFailureCounts.delete(key);
       console.log(`[wa:${key}] connected as ${session.phone}`);
     }
 
@@ -375,11 +391,31 @@ async function startSession(userId) {
       const loggedOut = statusCode === DisconnectReason.loggedOut;
       session.status = "disconnected";
       session.qr = null;
-      if (!loggedOut) {
-        startSession(key).catch((err) => logger.error({ err: err.message }, "reconnect failed"));
-      } else {
+
+      if (loggedOut) {
         sessions.delete(key);
+        resumeFailureCounts.delete(key);
+        await clearSessionFiles(key);
+        return;
       }
+
+      // Not a clean "logged out" - but if the credentials on disk are dead
+      // (phone unlinked this device, WhatsApp revoked it, etc.) every resume
+      // attempt fails with the same generic error, not specifically
+      // DisconnectReason.loggedOut, so it would otherwise retry forever.
+      const failures = (resumeFailureCounts.get(key) || 0) + 1;
+      resumeFailureCounts.set(key, failures);
+      if (failures >= MAX_RESUME_FAILURES) {
+        logger.warn(
+          { key, failures, statusCode },
+          "giving up resuming what looks like a dead session - clearing it for a fresh QR pairing"
+        );
+        sessions.delete(key);
+        resumeFailureCounts.delete(key);
+        await clearSessionFiles(key);
+        return;
+      }
+      startSession(key).catch((err) => logger.error({ err: err.message }, "reconnect failed"));
     }
   });
 
@@ -639,6 +675,13 @@ app.post("/disconnect/:userId", async (req, res) => {
     }
   }
   sessions.delete(key);
+  resumeFailureCounts.delete(key);
+  // Disconnecting here is a deliberate choice to end this session for good,
+  // not a network blip - clear the stored credentials now instead of
+  // waiting on WhatsApp's own close event to report a clean "logged out"
+  // reason (which it doesn't always do), so the very next "Conectar" always
+  // starts a fresh QR pairing instead of retrying a dead session.
+  await clearSessionFiles(key);
   res.json({ ok: true });
 });
 
