@@ -1,6 +1,6 @@
 import calendar
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from app.models.task import Task, TaskStatus, TaskRecurrence, TaskPriority
 from app.models.project import Project
@@ -130,7 +130,9 @@ def get_tasks(
 def get_today_tasks(db: Session, user_id: int, workspace_id: int | None = None) -> list[Task]:
     # "Today" is driven by the reference date (start date, falling back to
     # due date) so a task started on the 14th due on the 21st keeps showing
-    # up every day until it's done, not just on its deadline.
+    # up every day until it's done, not just on its deadline - but only
+    # while it isn't overdue yet, otherwise it's double-counted with
+    # "Atrasadas" (e.g. 30 "today" when 27 of those are already overdue).
     now_local = datetime.now(timezone.utc).astimezone(BUSINESS_TZ)
     today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
@@ -139,9 +141,12 @@ def get_today_tasks(db: Session, user_id: int, workspace_id: int | None = None) 
     # backends like SQLite that compare datetimes as plain ISO strings rather
     # than real instants, where two different UTC offsets near a day boundary
     # can otherwise sort in the wrong order.
+    today_start_utc = today_start.astimezone(timezone.utc)
+    today_end_utc = today_end.astimezone(timezone.utc)
     query = db.query(Task).filter(
         Task.assignee_id == user_id,
-        _REF_DATE <= today_end.astimezone(timezone.utc),
+        _REF_DATE <= today_end_utc,
+        or_(Task.due_date == None, Task.due_date >= today_start_utc),
         Task.is_completed == False,
     )
     if workspace_id:

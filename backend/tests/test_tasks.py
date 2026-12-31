@@ -414,6 +414,34 @@ def test_today_tasks_use_reference_date_and_keep_showing_until_done(client):
     assert "Só vence daqui 7 dias, sem início" not in titles
 
 
+def test_today_tasks_exclude_ones_that_are_already_overdue(client):
+    # A task whose due date has already passed belongs in "Atrasadas", not
+    # also in "Hoje" - double-counting it inflated both numbers on the
+    # dashboard (e.g. showing 30 "hoje" when 27 of those were in fact
+    # already overdue).
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    project = _create_project(client, headers)
+
+    now = datetime.now(timezone.utc)
+    client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "Começou e venceu há dias", "project_id": project["id"],
+            "start_date": (now - timedelta(days=5)).isoformat(),
+            "due_date": (now - timedelta(days=1)).isoformat(),
+        },
+        headers=headers,
+    )
+
+    today = client.get("/api/v1/tasks/today", params={"workspace_id": workspace_id}, headers=headers)
+    overdue = client.get("/api/v1/tasks/overdue", params={"workspace_id": workspace_id}, headers=headers)
+    assert today.status_code == 200 and overdue.status_code == 200
+    assert "Começou e venceu há dias" not in {t["title"] for t in today.json()}
+    assert "Começou e venceu há dias" in {t["title"] for t in overdue.json()}
+
+
 def test_list_tasks_filters_by_reference_date(client):
     token = register_and_login(client)
     headers = auth_headers(token)
