@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, CheckCircle2, Circle, Trash2, X } from "lucide-react";
 import api from "@/lib/api";
@@ -39,6 +39,50 @@ const priorityColors: Record<string, string> = {
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR");
+}
+
+function referenceDate(task: Task): Date | null {
+  const iso = task.start_date || task.due_date;
+  return iso ? new Date(iso) : null;
+}
+
+function startOfDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+const BUCKET_ORDER = ["atrasadas", "hoje", "amanha", "semana", "depois", "sem_data"] as const;
+type BucketKey = (typeof BUCKET_ORDER)[number];
+
+const BUCKET_LABELS: Record<BucketKey, string> = {
+  atrasadas: "Atrasadas",
+  hoje: "Hoje",
+  amanha: "Amanhã",
+  semana: "Esta semana",
+  depois: "Mais tarde",
+  sem_data: "Sem data",
+};
+
+function bucketFor(task: Task, today: Date): BucketKey {
+  const ref = referenceDate(task);
+  if (!ref) return "sem_data";
+  const day = startOfDay(ref);
+  const diffDays = Math.round((day.getTime() - today.getTime()) / 86400000);
+  if (diffDays < 0) return "atrasadas";
+  if (diffDays === 0) return "hoje";
+  if (diffDays === 1) return "amanha";
+  if (diffDays <= 7) return "semana";
+  return "depois";
+}
+
+function groupByDate(tasks: Task[]): { key: BucketKey; tasks: Task[] }[] {
+  const today = startOfDay(new Date());
+  const buckets = new Map<BucketKey, Task[]>();
+  for (const task of tasks) {
+    const key = bucketFor(task, today);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(task);
+  }
+  return BUCKET_ORDER.filter((key) => buckets.has(key)).map((key) => ({ key, tasks: buckets.get(key)! }));
 }
 
 export default function TasksPage() {
@@ -81,6 +125,7 @@ export default function TasksPage() {
   });
 
   const isLoading = pendingLoading || completedLoading;
+  const pendingBuckets = useMemo(() => groupByDate(pending), [pending]);
 
   const toggleMutation = useMutation({
     mutationFn: ({ id, is_completed }: { id: number; is_completed: boolean }) =>
@@ -161,13 +206,28 @@ export default function TasksPage() {
         <p className="text-slate-400 text-sm">Nenhuma tarefa encontrada para esses filtros.</p>
       ) : (
         <div className="space-y-6">
-          <TaskGroup
-            title={`Pendentes (${pending.length})`}
-            tasks={pending}
-            onToggle={(id) => toggleMutation.mutate({ id, is_completed: true })}
-            onDelete={(id) => deleteMutation.mutate(id)}
-            onSelect={setSelectedTaskId}
-          />
+          <div>
+            <h2 className="text-sm font-semibold mb-3 text-slate-700 dark:text-slate-300">
+              Pendentes ({pending.length})
+            </h2>
+            {pendingBuckets.length === 0 ? (
+              <p className="text-slate-400 text-sm">Nenhuma tarefa pendente. 🎉</p>
+            ) : (
+              <div className="space-y-5">
+                {pendingBuckets.map(({ key, tasks }) => (
+                  <TaskGroup
+                    key={key}
+                    title={`${BUCKET_LABELS[key]} (${tasks.length})`}
+                    tasks={tasks}
+                    overdue={key === "atrasadas"}
+                    onToggle={(id) => toggleMutation.mutate({ id, is_completed: true })}
+                    onDelete={(id) => deleteMutation.mutate(id)}
+                    onSelect={setSelectedTaskId}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
           {completed.length > 0 && (
             <TaskGroup
               title={`Concluídas (${completed.length})`}
@@ -195,6 +255,7 @@ function TaskGroup({
   onDelete,
   onSelect,
   dimmed,
+  overdue,
 }: {
   title: string;
   tasks: Task[];
@@ -202,10 +263,16 @@ function TaskGroup({
   onDelete: (id: number) => void;
   onSelect: (id: number) => void;
   dimmed?: boolean;
+  overdue?: boolean;
 }) {
   return (
     <div>
-      <h2 className={clsx("text-sm font-semibold mb-3", dimmed ? "text-slate-400" : "text-slate-700 dark:text-slate-300")}>
+      <h2
+        className={clsx(
+          "text-xs font-semibold uppercase tracking-wide mb-2",
+          overdue ? "text-red-500" : dimmed ? "text-slate-400" : "text-slate-500 dark:text-slate-400"
+        )}
+      >
         {title}
       </h2>
       <div className="space-y-2">

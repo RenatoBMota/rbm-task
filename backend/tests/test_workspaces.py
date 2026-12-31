@@ -130,3 +130,27 @@ def test_non_owner_cannot_delete_workspace(client):
 
     response = client.delete(f"/api/v1/workspaces/{workspace_id}", headers=member_headers)
     assert response.status_code == 404
+
+
+def test_owner_cannot_delete_only_workspace(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+
+    response = client.delete(f"/api/v1/workspaces/{workspace_id}", headers=headers)
+    assert response.status_code == 400
+
+    still_there = client.get("/api/v1/workspaces", headers=headers).json()
+    assert any(w["id"] == workspace_id for w in still_there)
+
+
+def test_owner_can_delete_a_second_workspace(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    extra = client.post("/api/v1/workspaces", json={"name": "Extra"}, headers=headers).json()
+
+    response = client.delete(f"/api/v1/workspaces/{extra['id']}", headers=headers)
+    assert response.status_code == 204
+
+    remaining = client.get("/api/v1/workspaces", headers=headers).json()
+    assert all(w["id"] != extra["id"] for w in remaining)

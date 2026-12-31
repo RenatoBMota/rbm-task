@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { UserPlus, Trash2, Shield } from "lucide-react";
+import { UserPlus, Trash2, Shield, AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
 import api from "@/lib/api";
 import { useWorkspaces } from "@/hooks/useWorkspaces";
@@ -16,9 +17,12 @@ const ROLE_LABELS: Record<WorkspaceRole, string> = {
 
 export default function WorkspaceSettingsPage() {
   const qc = useQueryClient();
-  const { currentWorkspace, currentWorkspaceId } = useWorkspaces();
+  const router = useRouter();
+  const { workspaces, currentWorkspace, currentWorkspaceId } = useWorkspaces();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<WorkspaceRole>("member");
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
 
   const { data: members = [] } = useQuery<WorkspaceMember[]>({
     queryKey: ["workspace-members", currentWorkspaceId],
@@ -46,7 +50,20 @@ export default function WorkspaceSettingsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace-members", currentWorkspaceId] }),
   });
 
+  const deleteWorkspace = useMutation({
+    mutationFn: () => api.delete(`/workspaces/${currentWorkspaceId}`),
+    onSuccess: () => {
+      setShowDeleteConfirm(false);
+      setDeleteConfirmText("");
+      qc.invalidateQueries({ queryKey: ["workspaces"] });
+      router.replace("/dashboard");
+    },
+  });
+
   const canManage = currentWorkspace?.my_role === "owner" || currentWorkspace?.my_role === "admin";
+  const isOwner = currentWorkspace?.my_role === "owner";
+  const ownedWorkspacesCount = workspaces.filter((w) => w.my_role === "owner").length;
+  const isOnlyOwnedWorkspace = isOwner && ownedWorkspacesCount <= 1;
 
   return (
     <div>
@@ -132,6 +149,71 @@ export default function WorkspaceSettingsPage() {
           ))}
         </div>
       </div>
+
+      {isOwner && (
+        <div className="card p-6 mt-6 border-red-200 dark:border-red-900/40">
+          <h2 className="font-semibold mb-1 flex items-center gap-2 text-red-600 dark:text-red-400">
+            <AlertTriangle size={16} /> Zona de perigo
+          </h2>
+          <p className="text-sm text-slate-500 mb-4">
+            Exclui esta área de trabalho e tudo dentro dela — projetos, tarefas, quadros, e outros dados. Essa ação
+            não pode ser desfeita.
+          </p>
+          {isOnlyOwnedWorkspace ? (
+            <p className="text-xs text-slate-400">
+              Essa é sua única área de trabalho — crie outra antes de poder excluí-la.
+            </p>
+          ) : (
+            <button
+              className="text-red-600 hover:text-red-700 text-sm font-medium flex items-center gap-1.5"
+              onClick={() => setShowDeleteConfirm(true)}
+            >
+              <Trash2 size={15} /> Excluir área de trabalho
+            </button>
+          )}
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="card p-5 max-w-sm w-full">
+            <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-1">Excluir área de trabalho</h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Isso vai apagar <strong>{currentWorkspace?.name}</strong> e tudo dentro dela, permanentemente. Para
+              confirmar, digite o nome da área de trabalho abaixo.
+            </p>
+            <input
+              className="input w-full mt-3"
+              placeholder={currentWorkspace?.name}
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              autoFocus
+            />
+            {deleteWorkspace.isError && (
+              <p className="text-sm text-red-600 mt-2">Não foi possível excluir. Tente novamente.</p>
+            )}
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                className="btn-secondary text-sm"
+                disabled={deleteWorkspace.isPending}
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setDeleteConfirmText("");
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                className="bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-3 py-1.5 rounded-lg disabled:opacity-60"
+                disabled={deleteConfirmText !== currentWorkspace?.name || deleteWorkspace.isPending}
+                onClick={() => deleteWorkspace.mutate()}
+              >
+                {deleteWorkspace.isPending ? "Excluindo..." : "Excluir definitivamente"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

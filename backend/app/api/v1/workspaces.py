@@ -7,7 +7,7 @@ from app.crud.workspace import (
     delete_workspace, list_members, add_member_by_email, update_member_role, remove_member,
 )
 from app.models.user import User
-from app.models.workspace import WorkspaceRole, WorkspaceMember
+from app.models.workspace import WorkspaceRole, WorkspaceMember, Workspace
 from app.schemas.workspace import (
     WorkspaceCreate, WorkspaceUpdate, WorkspaceOut, WorkspaceMemberAdd,
     WorkspaceMemberRoleUpdate, WorkspaceMemberOut,
@@ -105,6 +105,12 @@ def delete(
     workspace = get_workspace(db, workspace_id)
     if not workspace or workspace.owner_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Área de trabalho não encontrada")
+    owned_count = db.query(Workspace).filter(Workspace.owner_id == current_user.id).count()
+    if owned_count <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Você precisa ter pelo menos uma área de trabalho. Crie outra antes de excluir esta.",
+        )
     delete_workspace(db, workspace)
 
 
