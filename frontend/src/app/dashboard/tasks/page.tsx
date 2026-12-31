@@ -103,28 +103,56 @@ export default function TasksPage() {
         before: dueTo ? new Date(`${dueTo}T23:59:59`).toISOString() : undefined,
       };
 
-  const filterParams = {
-    workspace_id: currentWorkspaceId,
-    priority: priorityFilter || undefined,
-    ref_after: activeRange.after,
-    ref_before: activeRange.before,
-    limit: LIST_LIMIT,
-  };
+  const byPriority = (tasks: Task[]) =>
+    priorityFilter ? tasks.filter((t) => t.priority === priorityFilter) : tasks;
 
-  const { data: pending = EMPTY_TASKS, isLoading: pendingLoading } = useQuery<Task[]>({
-    queryKey: ["tasks", "pending", currentWorkspaceId, priorityFilter, quickFilter, dueFrom, dueTo],
-    queryFn: () =>
-      api.get("/tasks", { params: { ...filterParams, is_completed: false } }).then((r) => r.data),
+  const { data: rawPending = EMPTY_TASKS, isLoading: pendingLoading } = useQuery<Task[]>({
+    queryKey: ["tasks", "pending", currentWorkspaceId, quickFilter, dueFrom, dueTo],
+    queryFn: () => {
+      // "Hoje"/"Atrasado" hit the same endpoints the Dashboard's cards use
+      // (rather than a plain date-range filter) so both screens agree on
+      // what's "today" - including a task that started earlier but isn't
+      // overdue yet - and a task is never double-counted as both.
+      if (quickFilter === "hoje") {
+        return api.get("/tasks/today", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data);
+      }
+      if (quickFilter === "atrasadas") {
+        return api.get("/tasks/overdue", { params: { workspace_id: currentWorkspaceId } }).then((r) => r.data);
+      }
+      return api
+        .get("/tasks", {
+          params: {
+            workspace_id: currentWorkspaceId,
+            is_completed: false,
+            ref_after: activeRange.after,
+            ref_before: activeRange.before,
+            limit: LIST_LIMIT,
+          },
+        })
+        .then((r) => r.data);
+    },
     enabled: !!currentWorkspaceId,
   });
 
-  const { data: completed = EMPTY_TASKS, isLoading: completedLoading } = useQuery<Task[]>({
-    queryKey: ["tasks", "completed", currentWorkspaceId, priorityFilter, quickFilter, dueFrom, dueTo],
+  const { data: rawCompleted = EMPTY_TASKS, isLoading: completedLoading } = useQuery<Task[]>({
+    queryKey: ["tasks", "completed", currentWorkspaceId, quickFilter, dueFrom, dueTo],
     queryFn: () =>
-      api.get("/tasks", { params: { ...filterParams, is_completed: true } }).then((r) => r.data),
+      api
+        .get("/tasks", {
+          params: {
+            workspace_id: currentWorkspaceId,
+            is_completed: true,
+            ref_after: activeRange.after,
+            ref_before: activeRange.before,
+            limit: LIST_LIMIT,
+          },
+        })
+        .then((r) => r.data),
     enabled: !!currentWorkspaceId,
   });
 
+  const pending = byPriority(rawPending);
+  const completed = byPriority(rawCompleted);
   const isLoading = pendingLoading || completedLoading;
 
   const toggleMutation = useMutation({
