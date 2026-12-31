@@ -15,6 +15,11 @@ const ROLE_LABELS: Record<WorkspaceRole, string> = {
   member: "Membro",
 };
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+  return msg || fallback;
+}
+
 export default function WorkspaceSettingsPage() {
   const qc = useQueryClient();
   const router = useRouter();
@@ -190,7 +195,9 @@ export default function WorkspaceSettingsPage() {
               autoFocus
             />
             {deleteWorkspace.isError && (
-              <p className="text-sm text-red-600 mt-2">Não foi possível excluir. Tente novamente.</p>
+              <p className="text-sm text-red-600 mt-2">
+                {extractErrorMessage(deleteWorkspace.error, "Não foi possível excluir. Tente novamente.")}
+              </p>
             )}
             <div className="flex justify-end gap-2 mt-4">
               <button

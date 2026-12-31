@@ -3,6 +3,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.project import Project
 from app.models.task import Task, TaskStatus
+from app.models.automation import AutomationRule, AutomationLog
+from app.models.baseline import GanttBaseline
 from app.schemas.project import ProjectCreate, ProjectUpdate
 from app.core.exceptions import ProjectDateRangeError
 
@@ -81,7 +83,21 @@ def update_project(db: Session, project: Project, project_in: ProjectUpdate) -> 
     return project
 
 
+def delete_project_dependents(db: Session, project_id: int) -> None:
+    """Deletes rows that reference a project but aren't reachable through the
+    Project.tasks relationship's cascade - automation rules/logs and Gantt
+    baselines have no ON DELETE behavior of their own, so deleting a project
+    that has either fails on a foreign key violation unless these go first."""
+    for rule in db.query(AutomationRule).filter(AutomationRule.project_id == project_id).all():
+        db.query(AutomationLog).filter(AutomationLog.rule_id == rule.id).delete()
+        db.delete(rule)
+    for baseline in db.query(GanttBaseline).filter(GanttBaseline.project_id == project_id).all():
+        db.delete(baseline)
+    db.flush()
+
+
 def delete_project(db: Session, project: Project) -> None:
+    delete_project_dependents(db, project.id)
     db.delete(project)
     db.commit()
 

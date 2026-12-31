@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from tests.conftest import register_and_login, auth_headers, get_default_workspace_id, create_project
 
 
@@ -154,3 +155,71 @@ def test_owner_can_delete_a_second_workspace(client):
 
     remaining = client.get("/api/v1/workspaces", headers=headers).json()
     assert all(w["id"] != extra["id"] for w in remaining)
+
+
+def test_owner_can_delete_workspace_full_of_data(client):
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    extra = client.post("/api/v1/workspaces", json={"name": "Cheia de dados"}, headers=headers).json()
+    workspace_id = extra["id"]
+    project = create_project(client, headers, workspace_id, name="Mudança")
+
+    # A task inside the project (with a subtask, comment, checklist item and
+    # resource assignment), plus a standalone task with no project at all.
+    task = client.post(
+        "/api/v1/tasks", json={"title": "Tarefa do projeto", "project_id": project["id"]}, headers=headers
+    ).json()
+    client.post(
+        "/api/v1/tasks",
+        json={"title": "Subtarefa", "project_id": project["id"], "parent_id": task["id"]},
+        headers=headers,
+    )
+    client.post(f"/api/v1/tasks/{task['id']}/comments", json={"content": "Comentário"}, headers=headers)
+    client.post(f"/api/v1/tasks/{task['id']}/checklist", json={"title": "Item"}, headers=headers)
+    resource = client.post(
+        f"/api/v1/workspaces/{workspace_id}/resources",
+        json={"name": "Ana", "role": "Dev", "standard_rate": 100},
+        headers=headers,
+    ).json()
+    client.post(
+        f"/api/v1/tasks/{task['id']}/resources",
+        json={"resource_id": resource["id"], "allocation_percent": 50},
+        headers=headers,
+    )
+    client.post(
+        "/api/v1/tasks", json={"title": "Tarefa avulsa (agenda)", "workspace_id": workspace_id}, headers=headers
+    )
+
+    # An automation rule (with a log entry) and a Gantt baseline tied to the
+    # project - neither is reachable through Project.tasks' own cascade.
+    rule = client.post(
+        "/api/v1/automations",
+        json={
+            "name": "Regra", "trigger_event": "task_created", "conditions": {}, "actions": [],
+            "project_id": project["id"],
+        },
+        headers=headers,
+    ).json()
+    client.post(
+        "/api/v1/tasks", json={"title": "Dispara a regra", "project_id": project["id"], "priority": "P1"},
+        headers=headers,
+    )
+    client.post(f"/api/v1/projects/{project['id']}/baselines", json={"name": "V1"}, headers=headers)
+
+    # An OKR objective, scoped to the workspace directly (not through a project).
+    now = datetime.now(timezone.utc)
+    client.post(
+        f"/api/v1/okr/objectives",
+        params={"workspace_id": workspace_id},
+        json={
+            "title": "Objetivo", "start_date": (now - timedelta(days=1)).isoformat(),
+            "end_date": (now + timedelta(days=30)).isoformat(),
+        },
+        headers=headers,
+    )
+
+    response = client.delete(f"/api/v1/workspaces/{workspace_id}", headers=headers)
+    assert response.status_code == 204
+
+    remaining = client.get("/api/v1/workspaces", headers=headers).json()
+    assert all(w["id"] != workspace_id for w in remaining)

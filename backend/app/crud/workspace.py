@@ -1,6 +1,10 @@
 from sqlalchemy.orm import Session
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceRole
 from app.models.user import User
+from app.models.task import Task
+from app.models.project import Project
+from app.models.resource import Resource
+from app.models.okr import Objective
 from app.schemas.workspace import WorkspaceCreate, WorkspaceUpdate
 
 
@@ -43,6 +47,31 @@ def update_workspace(db: Session, workspace: Workspace, workspace_in: WorkspaceU
 
 
 def delete_workspace(db: Session, workspace: Workspace) -> None:
+    # Local import - avoids a module import cycle between crud.workspace and
+    # crud.project at package load time.
+    from app.crud.project import delete_project_dependents
+
+    # Standalone tasks (no project) aren't reached by a project's own
+    # cascade; subtasks of any top-level task deleted here are handled by
+    # the tasks table's own ON DELETE CASCADE on parent_id.
+    standalone_tasks = db.query(Task).filter(
+        Task.workspace_id == workspace.id, Task.project_id == None, Task.parent_id == None
+    ).all()
+    for task in standalone_tasks:
+        db.delete(task)
+
+    projects = db.query(Project).filter(Project.workspace_id == workspace.id).all()
+    for project in projects:
+        delete_project_dependents(db, project.id)
+        db.delete(project)
+
+    for resource in db.query(Resource).filter(Resource.workspace_id == workspace.id).all():
+        db.delete(resource)
+
+    for objective in db.query(Objective).filter(Objective.workspace_id == workspace.id).all():
+        db.delete(objective)
+
+    db.flush()
     db.delete(workspace)
     db.commit()
 
