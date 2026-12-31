@@ -7,28 +7,66 @@ import { useAuthStore } from "@/store/auth";
 import { WorkspaceSwitcher } from "@/components/workspace/WorkspaceSwitcher";
 import { clsx } from "clsx";
 
-const navItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/dashboard/okr", label: "OKRs", icon: Target },
-  { href: "/dashboard/projects", label: "Projetos", icon: FolderOpen },
-  { href: "/dashboard/tasks", label: "Tarefas", icon: CheckSquare },
-  { href: "/dashboard/ai-tasks", label: "Tarefas por IA", icon: Sparkles },
-  { href: "/dashboard/whatsapp", label: "WhatsApp", icon: MessageCircle },
-  { href: "/dashboard/email", label: "E-mail", icon: Mail },
-  { href: "/dashboard/kanban", label: "Kanban", icon: KanbanSquare },
-  { href: "/dashboard/gantt", label: "Gantt", icon: GanttChartSquare },
-  { href: "/dashboard/resources", label: "Recursos", icon: Users2 },
-  { href: "/dashboard/calendar", label: "Calendário", icon: Calendar },
-  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/dashboard/reports", label: "Relatórios", icon: FileBarChart },
+const navGroups: { label: string | null; items: { href: string; label: string; icon: typeof LayoutDashboard }[] }[] = [
+  { label: null, items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    label: "Planejamento",
+    items: [
+      { href: "/dashboard/okr", label: "OKRs", icon: Target },
+      { href: "/dashboard/projects", label: "Projetos", icon: FolderOpen },
+      { href: "/dashboard/tasks", label: "Tarefas", icon: CheckSquare },
+      { href: "/dashboard/ai-tasks", label: "Tarefas por IA", icon: Sparkles },
+    ],
+  },
+  {
+    label: "Execução",
+    items: [
+      { href: "/dashboard/kanban", label: "Kanban", icon: KanbanSquare },
+      { href: "/dashboard/gantt", label: "Gantt", icon: GanttChartSquare },
+      { href: "/dashboard/calendar", label: "Calendário", icon: Calendar },
+      { href: "/dashboard/resources", label: "Recursos", icon: Users2 },
+    ],
+  },
+  {
+    label: "Comunicação",
+    items: [
+      { href: "/dashboard/whatsapp", label: "WhatsApp", icon: MessageCircle },
+      { href: "/dashboard/email", label: "E-mail", icon: Mail },
+    ],
+  },
+  {
+    label: "Análise",
+    items: [
+      { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
+      { href: "/dashboard/reports", label: "Relatórios", icon: FileBarChart },
+    ],
+  },
 ];
 
 const settingsNavItem = { href: "/dashboard/settings", label: "Configurações", icon: Settings };
 
+function isActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function NavLink({ href, label, icon: Icon, active }: { href: string; label: string; icon: typeof LayoutDashboard; active: boolean }) {
+  return (
+    <Link
+      href={href}
+      className={clsx(
+        "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
+        active ? "bg-primary-600 text-white" : "text-slate-400 hover:text-white hover:bg-slate-700"
+      )}
+    >
+      <Icon size={18} />
+      {label}
+    </Link>
+  );
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const { user, logout } = useAuthStore();
-  const items = [...navItems, settingsNavItem];
 
   return (
     <aside className="hidden lg:flex w-60 min-h-screen bg-surface-950 flex-col flex-shrink-0">
@@ -44,23 +82,24 @@ export function Sidebar() {
 
       <WorkspaceSwitcher />
 
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        {items.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            className={clsx(
-              "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
-              pathname === href || pathname.startsWith(`${href}/`)
-                ? "bg-primary-600 text-white"
-                : "text-slate-400 hover:text-white hover:bg-slate-700"
+      <nav className="flex-1 px-3 py-4 space-y-4 overflow-y-auto">
+        {navGroups.map((group) => (
+          <div key={group.label ?? "root"} className="space-y-1">
+            {group.label && (
+              <p className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {group.label}
+              </p>
             )}
-          >
-            <Icon size={18} />
-            {label}
-          </Link>
+            {group.items.map((item) => (
+              <NavLink key={item.href} {...item} active={isActive(pathname, item.href)} />
+            ))}
+          </div>
         ))}
       </nav>
+
+      <div className="px-3 py-2 border-t border-slate-700">
+        <NavLink {...settingsNavItem} active={isActive(pathname, settingsNavItem.href)} />
+      </div>
 
       <div className="px-4 py-4 border-t border-slate-700">
         <div className="flex items-center gap-3 mb-3">
