@@ -27,6 +27,7 @@ import { ContactModal } from "@/components/crm/ContactModal";
 import { DealModal } from "@/components/crm/DealModal";
 import { CampaignModal } from "@/components/crm/CampaignModal";
 import { CampaignDetailModal } from "@/components/crm/CampaignDetailModal";
+import { CrmRecapPanel } from "@/components/crm/CrmRecapPanel";
 
 const CAMPAIGN_STATUS_BADGE: Record<Campaign["status"], string> = {
   scheduled: "bg-blue-50 text-blue-600",
@@ -49,7 +50,7 @@ function groupByStage(deals: Deal[]): Record<DealStage, Deal[]> {
   return grouped;
 }
 
-type Tab = "pipeline" | "contacts" | "campaigns";
+type Tab = "pipeline" | "contacts" | "campaigns" | "report";
 
 export default function CrmPage() {
   const { currentWorkspaceId } = useWorkspaces();
@@ -152,6 +153,15 @@ export default function CrmPage() {
           >
             Campanhas
           </button>
+          <button
+            onClick={() => setTab("report")}
+            className={clsx(
+              "px-3 py-1.5 rounded-lg text-sm font-medium",
+              tab === "report" ? "bg-primary-600 text-white" : "text-slate-500 hover:bg-surface-100"
+            )}
+          >
+            Relatório
+          </button>
         </div>
       </div>
 
@@ -185,6 +195,8 @@ export default function CrmPage() {
             )}
           </DragOverlay>
         </DndContext>
+      ) : tab === "report" ? (
+        currentWorkspaceId && <CrmRecapPanel workspaceId={currentWorkspaceId} />
       ) : tab === "campaigns" ? (
         <div className="card p-6">
           <div className="flex items-center justify-between mb-4">

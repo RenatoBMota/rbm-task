@@ -536,6 +536,26 @@ export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   cancelled: "Cancelada",
 };
 
+export interface PipelineStageItem {
+  stage: DealStage;
+  count: number;
+  value: number;
+}
+
+export interface CrmRecap {
+  period: RecapPeriod;
+  period_start: string;
+  period_end: string;
+  deals_created: number;
+  deals_won: number;
+  deals_lost: number;
+  won_value: number;
+  conversion_rate: number;
+  previous_deals_won: number;
+  won_delta: number;
+  pipeline_by_stage: PipelineStageItem[];
+}
+
 export const DEPENDENCY_TYPE_SHORT: Record<DependencyType, string> = {
   finish_start: "FS",
   start_start: "SS",
