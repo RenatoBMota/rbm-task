@@ -1,7 +1,10 @@
 from datetime import datetime, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session
-from app.models.crm import Contact, ContactSource, Deal, DealStage
-from app.schemas.crm import ContactCreate, ContactUpdate, DealCreate, DealUpdate
+from app.models.crm import (
+    Contact, ContactSource, Deal, DealStage, Campaign, CampaignRecipient, CampaignStatus, RecipientStatus,
+)
+from app.schemas.crm import ContactCreate, ContactUpdate, DealCreate, DealUpdate, CampaignCreate
 
 
 def get_contact(db: Session, contact_id: int) -> Contact | None:
@@ -136,4 +139,82 @@ def move_deal(db: Session, deal: Deal, stage: DealStage, position: int) -> Deal:
 
 def delete_deal(db: Session, deal: Deal) -> None:
     db.delete(deal)
+    db.commit()
+
+
+def get_campaign(db: Session, campaign_id: int) -> Campaign | None:
+    return db.query(Campaign).filter(Campaign.id == campaign_id).first()
+
+
+def get_campaigns(db: Session, workspace_id: int) -> list[Campaign]:
+    return (
+        db.query(Campaign)
+        .filter(Campaign.workspace_id == workspace_id)
+        .order_by(Campaign.created_at.desc())
+        .all()
+    )
+
+
+def get_campaign_counts(db: Session, campaign_id: int) -> dict:
+    rows = (
+        db.query(CampaignRecipient.status, func.count(CampaignRecipient.id))
+        .filter(CampaignRecipient.campaign_id == campaign_id)
+        .group_by(CampaignRecipient.status)
+        .all()
+    )
+    by_status = {status: count for status, count in rows}
+    sent = by_status.get(RecipientStatus.SENT, 0)
+    failed = by_status.get(RecipientStatus.FAILED, 0)
+    skipped = by_status.get(RecipientStatus.SKIPPED, 0)
+    pending = by_status.get(RecipientStatus.PENDING, 0)
+    return {
+        "total_count": sent + failed + skipped + pending,
+        "sent_count": sent,
+        "failed_count": failed,
+        "pending_count": pending,
+    }
+
+
+def create_campaign(db: Session, campaign_in: CampaignCreate, created_by_id: int) -> Campaign:
+    contacts = (
+        db.query(Contact)
+        .filter(Contact.workspace_id == campaign_in.workspace_id, Contact.id.in_(campaign_in.contact_ids))
+        .all()
+    )
+    campaign = Campaign(
+        workspace_id=campaign_in.workspace_id,
+        name=campaign_in.name,
+        message_template=campaign_in.message_template,
+        rate_limit_seconds=campaign_in.rate_limit_seconds,
+        scheduled_at=campaign_in.scheduled_at or datetime.now(timezone.utc),
+        created_by_id=created_by_id,
+    )
+    db.add(campaign)
+    db.flush()
+    for contact in contacts:
+        db.add(
+            CampaignRecipient(
+                campaign_id=campaign.id,
+                contact_id=contact.id,
+                status=RecipientStatus.SKIPPED if contact.opted_out else RecipientStatus.PENDING,
+                error="Contato optou por não receber campanhas." if contact.opted_out else None,
+            )
+        )
+    db.commit()
+    db.refresh(campaign)
+    return campaign
+
+
+def cancel_campaign(db: Session, campaign: Campaign) -> Campaign:
+    campaign.status = CampaignStatus.CANCELLED
+    db.query(CampaignRecipient).filter(
+        CampaignRecipient.campaign_id == campaign.id, CampaignRecipient.status == RecipientStatus.PENDING
+    ).update({"status": RecipientStatus.SKIPPED, "error": "Campanha cancelada."})
+    db.commit()
+    db.refresh(campaign)
+    return campaign
+
+
+def delete_campaign(db: Session, campaign: Campaign) -> None:
+    db.delete(campaign)
     db.commit()

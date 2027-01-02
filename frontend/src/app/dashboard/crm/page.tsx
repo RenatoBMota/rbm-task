@@ -13,17 +13,27 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Plus, Users, Building2, Mail, Phone } from "lucide-react";
+import { Plus, Users, Building2, Mail, Phone, Megaphone, X } from "lucide-react";
 import { clsx } from "clsx";
 import { useWorkspaces } from "@/hooks/useWorkspaces";
 import { useContacts } from "@/hooks/useContacts";
 import { useDeals } from "@/hooks/useDeals";
-import { DEAL_STAGES } from "@/lib/types";
-import type { Contact, Deal, DealStage } from "@/lib/types";
+import { useCampaigns } from "@/hooks/useCampaigns";
+import { DEAL_STAGES, CAMPAIGN_STATUS_LABELS } from "@/lib/types";
+import type { Contact, Deal, DealStage, Campaign } from "@/lib/types";
 import { DealColumn } from "@/components/crm/DealColumn";
 import { DealCard } from "@/components/crm/DealCard";
 import { ContactModal } from "@/components/crm/ContactModal";
 import { DealModal } from "@/components/crm/DealModal";
+import { CampaignModal } from "@/components/crm/CampaignModal";
+import { CampaignDetailModal } from "@/components/crm/CampaignDetailModal";
+
+const CAMPAIGN_STATUS_BADGE: Record<Campaign["status"], string> = {
+  scheduled: "bg-blue-50 text-blue-600",
+  sending: "bg-amber-50 text-amber-600",
+  completed: "bg-emerald-50 text-emerald-600",
+  cancelled: "bg-slate-100 text-slate-500",
+};
 
 function groupByStage(deals: Deal[]): Record<DealStage, Deal[]> {
   const grouped = Object.fromEntries(DEAL_STAGES.map((s) => [s.value, [] as Deal[]])) as Record<
@@ -39,7 +49,7 @@ function groupByStage(deals: Deal[]): Record<DealStage, Deal[]> {
   return grouped;
 }
 
-type Tab = "pipeline" | "contacts";
+type Tab = "pipeline" | "contacts" | "campaigns";
 
 export default function CrmPage() {
   const { currentWorkspaceId } = useWorkspaces();
@@ -47,6 +57,7 @@ export default function CrmPage() {
 
   const { contacts } = useContacts(currentWorkspaceId);
   const { deals, moveDeal } = useDeals(currentWorkspaceId);
+  const { campaigns, cancelCampaign, deleteCampaign } = useCampaigns(currentWorkspaceId);
 
   const contactsById = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
 
@@ -56,6 +67,8 @@ export default function CrmPage() {
   const [addDealStage, setAddDealStage] = useState<DealStage | null>(null);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
   const [addingContact, setAddingContact] = useState(false);
+  const [addingCampaign, setAddingCampaign] = useState(false);
+  const [viewingCampaignId, setViewingCampaignId] = useState<number | null>(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
@@ -130,6 +143,15 @@ export default function CrmPage() {
           >
             Contatos
           </button>
+          <button
+            onClick={() => setTab("campaigns")}
+            className={clsx(
+              "px-3 py-1.5 rounded-lg text-sm font-medium",
+              tab === "campaigns" ? "bg-primary-600 text-white" : "text-slate-500 hover:bg-surface-100"
+            )}
+          >
+            Campanhas
+          </button>
         </div>
       </div>
 
@@ -163,6 +185,62 @@ export default function CrmPage() {
             )}
           </DragOverlay>
         </DndContext>
+      ) : tab === "campaigns" ? (
+        <div className="card p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-semibold">Campanhas ({campaigns.length})</h2>
+            <button className="btn-primary flex items-center gap-2" onClick={() => setAddingCampaign(true)}>
+              <Plus size={16} /> Nova campanha
+            </button>
+          </div>
+          {campaigns.length === 0 ? (
+            <div className="text-center py-12 text-slate-400">
+              <Megaphone size={40} className="mx-auto mb-3 opacity-30" />
+              <p>Nenhuma campanha ainda.</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {campaigns.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center gap-4 py-3 px-2 border-b border-surface-100 dark:border-slate-800 last:border-0"
+                >
+                  <div
+                    className="flex-1 min-w-0 cursor-pointer"
+                    onClick={() => setViewingCampaignId(c.id)}
+                  >
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-100 truncate">{c.name}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {c.sent_count}/{c.total_count} enviada(s)
+                      {c.failed_count > 0 && ` · ${c.failed_count} falha(s)`}
+                    </p>
+                  </div>
+                  <span className={clsx("text-xs px-2 py-0.5 rounded-full flex-shrink-0", CAMPAIGN_STATUS_BADGE[c.status])}>
+                    {CAMPAIGN_STATUS_LABELS[c.status]}
+                  </span>
+                  {(c.status === "scheduled" || c.status === "sending") && (
+                    <button
+                      title="Cancelar campanha"
+                      onClick={() => cancelCampaign.mutate(c.id)}
+                      className="text-slate-300 hover:text-red-500 p-1"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                  {(c.status === "completed" || c.status === "cancelled") && (
+                    <button
+                      title="Excluir campanha"
+                      onClick={() => deleteCampaign.mutate(c.id)}
+                      className="text-xs text-slate-400 hover:text-red-500"
+                    >
+                      Excluir
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       ) : (
         <div className="card p-6">
           <div className="flex items-center justify-between mb-4">
@@ -212,6 +290,11 @@ export default function CrmPage() {
                       WhatsApp
                     </span>
                   )}
+                  {c.opted_out && (
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 flex-shrink-0">
+                      Opt-out
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -240,6 +323,16 @@ export default function CrmPage() {
           deal={editingDeal}
           contacts={contacts}
           onClose={() => setEditingDeal(null)}
+        />
+      )}
+      {addingCampaign && currentWorkspaceId && (
+        <CampaignModal workspaceId={currentWorkspaceId} contacts={contacts} onClose={() => setAddingCampaign(false)} />
+      )}
+      {viewingCampaignId && (
+        <CampaignDetailModal
+          campaignId={viewingCampaignId}
+          contacts={contacts}
+          onClose={() => setViewingCampaignId(null)}
         />
       )}
     </div>

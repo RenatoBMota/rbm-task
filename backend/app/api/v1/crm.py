@@ -6,10 +6,13 @@ from app.api.access import require_workspace_member
 from app.crud.crm import (
     get_contact, get_contacts, create_contact, update_contact, delete_contact,
     get_deal, get_deals, create_deal, update_deal, move_deal, delete_deal,
+    get_campaign, get_campaigns, get_campaign_counts, create_campaign, cancel_campaign, delete_campaign,
 )
 from app.models.user import User
+from app.models.crm import Campaign, CampaignStatus
 from app.schemas.crm import (
     ContactCreate, ContactUpdate, ContactOut, DealCreate, DealUpdate, DealMove, DealOut,
+    CampaignCreate, CampaignOut, CampaignDetailOut,
 )
 
 router = APIRouter(prefix="/crm", tags=["crm"])
@@ -146,3 +149,75 @@ def delete_deal_route(
 ):
     deal = _require_deal_access(db, deal_id, current_user.id)
     delete_deal(db, deal)
+
+
+def _campaign_out(db: Session, campaign: Campaign, *, detail: bool = False):
+    counts = get_campaign_counts(db, campaign.id)
+    schema = CampaignDetailOut if detail else CampaignOut
+    return schema.model_validate(campaign).model_copy(update=counts)
+
+
+def _require_campaign_access(db: Session, campaign_id: int, user_id: int) -> Campaign:
+    campaign = get_campaign(db, campaign_id)
+    if not campaign:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campanha não encontrada")
+    require_workspace_member(db, campaign.workspace_id, user_id)
+    return campaign
+
+
+@router.get("/campaigns", response_model=list[CampaignOut])
+def list_campaigns(
+    workspace_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    require_workspace_member(db, workspace_id, current_user.id)
+    return [_campaign_out(db, c) for c in get_campaigns(db, workspace_id)]
+
+
+@router.post("/campaigns", response_model=CampaignOut, status_code=status.HTTP_201_CREATED)
+def create_campaign_route(
+    campaign_in: CampaignCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    require_workspace_member(db, campaign_in.workspace_id, current_user.id)
+    campaign = create_campaign(db, campaign_in, current_user.id)
+    return _campaign_out(db, campaign)
+
+
+@router.get("/campaigns/{campaign_id}", response_model=CampaignDetailOut)
+def get_campaign_route(
+    campaign_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    campaign = _require_campaign_access(db, campaign_id, current_user.id)
+    return _campaign_out(db, campaign, detail=True)
+
+
+@router.post("/campaigns/{campaign_id}/cancel", response_model=CampaignOut)
+def cancel_campaign_route(
+    campaign_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    campaign = _require_campaign_access(db, campaign_id, current_user.id)
+    if campaign.status not in (CampaignStatus.SCHEDULED, CampaignStatus.SENDING):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Campanha não pode ser cancelada")
+    campaign = cancel_campaign(db, campaign)
+    return _campaign_out(db, campaign)
+
+
+@router.delete("/campaigns/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_campaign_route(
+    campaign_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    campaign = _require_campaign_access(db, campaign_id, current_user.id)
+    if campaign.status == CampaignStatus.SENDING:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Cancele a campanha antes de excluí-la"
+        )
+    delete_campaign(db, campaign)

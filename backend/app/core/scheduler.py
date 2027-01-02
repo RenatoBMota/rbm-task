@@ -12,6 +12,7 @@ from app.crud.sla import sla_deadline
 from app.crud.reminder import get_due_reminders, mark_sent
 from app.core.automation_engine import evaluate_and_run
 from app.core.predictive_engine import team_workload, project_risk
+from app.core.campaign_engine import process_campaigns
 
 logger = logging.getLogger("rbm.scheduler")
 
@@ -19,6 +20,7 @@ CHECK_INTERVAL_MINUTES = 15
 REMINDER_CHECK_INTERVAL_MINUTES = 5
 TEAM_RISK_CHECK_INTERVAL_MINUTES = 60
 ALERT_COOLDOWN_HOURS = 24
+CAMPAIGN_CHECK_INTERVAL_SECONDS = 20
 
 
 def check_overdue_and_sla() -> None:
@@ -143,6 +145,13 @@ def start_scheduler() -> None:
         "interval",
         minutes=TEAM_RISK_CHECK_INTERVAL_MINUTES,
         id="check_team_overload_and_project_risk",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        process_campaigns,
+        "interval",
+        seconds=CAMPAIGN_CHECK_INTERVAL_SECONDS,
+        id="process_campaigns",
         replace_existing=True,
     )
     scheduler.start()

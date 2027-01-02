@@ -20,6 +20,7 @@ export function ContactModal({
   const [email, setEmail] = useState(contact?.email ?? "");
   const [company, setCompany] = useState(contact?.company ?? "");
   const [notes, setNotes] = useState(contact?.notes ?? "");
+  const [optedOut, setOptedOut] = useState(contact?.opted_out ?? false);
 
   const save = () => {
     if (!fullName.trim()) return;
@@ -29,6 +30,7 @@ export function ContactModal({
       email: email.trim() || undefined,
       company: company.trim() || undefined,
       notes: notes.trim() || undefined,
+      ...(contact ? { opted_out: optedOut } : {}),
     };
     if (contact) {
       updateContact.mutate({ id: contact.id, ...data }, { onSuccess: onClose });
@@ -77,6 +79,12 @@ export function ContactModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
+          {contact && (
+            <label className="flex items-center gap-2 text-sm text-slate-500">
+              <input type="checkbox" checked={optedOut} onChange={(e) => setOptedOut(e.target.checked)} />
+              Não enviar campanhas de disparo em massa para este contato
+            </label>
+          )}
         </div>
         <div className="flex items-center justify-between mt-5">
           {contact ? (

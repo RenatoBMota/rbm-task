@@ -460,6 +460,7 @@ export interface Contact {
   notes: string | null;
   source: ContactSource;
   whatsapp_jid: string | null;
+  opted_out: boolean;
   owner_id: number | null;
   created_at: string;
   updated_at: string;
@@ -491,6 +492,49 @@ export const DEAL_STAGES: { value: DealStage; label: string }[] = [
   { value: "won", label: "Ganho" },
   { value: "lost", label: "Perdido" },
 ];
+
+export type CampaignStatus = "scheduled" | "sending" | "completed" | "cancelled";
+export type RecipientStatus = "pending" | "sent" | "failed" | "skipped";
+
+export const MIN_CAMPAIGN_RATE_LIMIT_SECONDS = 10;
+
+export interface CampaignRecipient {
+  id: number;
+  contact_id: number;
+  status: RecipientStatus;
+  sent_at: string | null;
+  error: string | null;
+}
+
+export interface Campaign {
+  id: number;
+  workspace_id: number;
+  name: string;
+  message_template: string;
+  status: CampaignStatus;
+  rate_limit_seconds: number;
+  scheduled_at: string;
+  created_by_id: number;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  total_count: number;
+  sent_count: number;
+  failed_count: number;
+  pending_count: number;
+}
+
+export interface CampaignDetail extends Campaign {
+  recipients: CampaignRecipient[];
+}
+
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  scheduled: "Agendada",
+  sending: "Enviando",
+  completed: "Concluída",
+  cancelled: "Cancelada",
+};
 
 export const DEPENDENCY_TYPE_SHORT: Record<DependencyType, string> = {
   finish_start: "FS",
