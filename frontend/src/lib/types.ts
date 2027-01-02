@@ -448,6 +448,50 @@ export const DEPENDENCY_TYPE_LABELS: Record<DependencyType, string> = {
   start_finish: "Início → Término",
 };
 
+export type ContactSource = "manual" | "whatsapp" | "import";
+
+export interface Contact {
+  id: number;
+  workspace_id: number;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  company: string | null;
+  notes: string | null;
+  source: ContactSource;
+  whatsapp_jid: string | null;
+  owner_id: number | null;
+  created_at: string;
+  updated_at: string;
+  labels: Label[];
+}
+
+export type DealStage = "new" | "contacted" | "proposal" | "negotiation" | "won" | "lost";
+
+export interface Deal {
+  id: number;
+  workspace_id: number;
+  contact_id: number;
+  title: string;
+  value: number;
+  stage: DealStage;
+  position: number;
+  expected_close_date: string | null;
+  closed_at: string | null;
+  assignee_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const DEAL_STAGES: { value: DealStage; label: string }[] = [
+  { value: "new", label: "Novo" },
+  { value: "contacted", label: "Contato Feito" },
+  { value: "proposal", label: "Proposta" },
+  { value: "negotiation", label: "Negociação" },
+  { value: "won", label: "Ganho" },
+  { value: "lost", label: "Perdido" },
+];
+
 export const DEPENDENCY_TYPE_SHORT: Record<DependencyType, string> = {
   finish_start: "FS",
   start_start: "SS",
