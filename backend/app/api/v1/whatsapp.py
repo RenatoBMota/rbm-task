@@ -10,6 +10,7 @@ from app.api.deps import get_current_user
 from app.api.access import require_workspace_member
 from app.core.ai_task_extraction import suggest_tasks_for_workspace, AiNotConfiguredError, AiRequestError
 from app.crud import whatsapp as whatsapp_crud
+from app.crud import crm as crm_crud
 from app.models.whatsapp import WhatsAppConnectionStatus
 from app.models.user import User
 from app.schemas.whatsapp import (
@@ -274,6 +275,11 @@ def analyze_messages(
     messages = whatsapp_crud.get_messages_by_ids(db, connection.id, body.message_ids)
     if not messages:
         return []
+
+    is_group_chat = (connection.monitored_chat_jid or "").endswith("@g.us")
+    contact_jid = None if is_group_chat else connection.monitored_chat_jid
+    for sender_name in {m.sender_name for m in messages}:
+        crm_crud.upsert_whatsapp_contact(db, body.workspace_id, sender_name, contact_jid)
 
     text = "\n".join(f"[{m.sender_name}] {m.text}" for m in messages)
     try:

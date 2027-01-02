@@ -21,6 +21,7 @@ import {
   MessageCircle,
   Mail,
   Settings,
+  Contact,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useAuthStore } from "@/store/auth";
@@ -36,6 +37,7 @@ const PRIMARY = [
 
 const MORE_ITEMS = [
   { href: "/dashboard/okr", label: "OKRs", icon: Target },
+  { href: "/dashboard/crm", label: "CRM", icon: Contact },
   { href: "/dashboard/ai-tasks", label: "Tarefas por IA", icon: Sparkles },
   { href: "/dashboard/whatsapp", label: "WhatsApp", icon: MessageCircle },
   { href: "/dashboard/email", label: "E-mail", icon: Mail },

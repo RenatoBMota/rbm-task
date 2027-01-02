@@ -2,7 +2,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     auth, users, projects, tasks, checklist_items, comments, attachments, notifications,
     sla, automations, ai, analytics, reports, labels, workspaces, predictive, resources, baselines, okr,
-    whatsapp, email,
+    whatsapp, email, crm,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -28,3 +28,4 @@ router.include_router(baselines.router)
 router.include_router(okr.router)
 router.include_router(whatsapp.router)
 router.include_router(email.router)
+router.include_router(crm.router)

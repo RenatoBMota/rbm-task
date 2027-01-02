@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, FolderOpen, CheckSquare, KanbanSquare, Calendar, BarChart3, LogOut, GanttChartSquare, Users2, FileBarChart, Target, Sparkles, MessageCircle, Mail, Settings } from "lucide-react";
+import { LayoutDashboard, FolderOpen, CheckSquare, KanbanSquare, Calendar, BarChart3, LogOut, GanttChartSquare, Users2, FileBarChart, Target, Sparkles, MessageCircle, Mail, Settings, Contact } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
 import { WorkspaceSwitcher } from "@/components/workspace/WorkspaceSwitcher";
 import { clsx } from "clsx";
@@ -13,6 +13,7 @@ const navGroups: { label: string | null; items: { href: string; label: string; i
     label: "Planejamento",
     items: [
       { href: "/dashboard/okr", label: "OKRs", icon: Target },
+      { href: "/dashboard/crm", label: "CRM", icon: Contact },
       { href: "/dashboard/projects", label: "Projetos", icon: FolderOpen },
       { href: "/dashboard/tasks", label: "Tarefas", icon: CheckSquare },
       { href: "/dashboard/ai-tasks", label: "Tarefas por IA", icon: Sparkles },

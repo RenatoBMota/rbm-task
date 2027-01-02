@@ -449,6 +449,114 @@ export const DEPENDENCY_TYPE_LABELS: Record<DependencyType, string> = {
   start_finish: "Início → Término",
 };
 
+export type ContactSource = "manual" | "whatsapp" | "import";
+
+export interface Contact {
+  id: number;
+  workspace_id: number;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  company: string | null;
+  notes: string | null;
+  source: ContactSource;
+  whatsapp_jid: string | null;
+  opted_out: boolean;
+  owner_id: number | null;
+  created_at: string;
+  updated_at: string;
+  labels: Label[];
+}
+
+export type DealStage = "new" | "contacted" | "proposal" | "negotiation" | "won" | "lost";
+
+export interface Deal {
+  id: number;
+  workspace_id: number;
+  contact_id: number;
+  title: string;
+  value: number;
+  stage: DealStage;
+  position: number;
+  expected_close_date: string | null;
+  closed_at: string | null;
+  assignee_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const DEAL_STAGES: { value: DealStage; label: string }[] = [
+  { value: "new", label: "Novo" },
+  { value: "contacted", label: "Contato Feito" },
+  { value: "proposal", label: "Proposta" },
+  { value: "negotiation", label: "Negociação" },
+  { value: "won", label: "Ganho" },
+  { value: "lost", label: "Perdido" },
+];
+
+export type CampaignStatus = "scheduled" | "sending" | "completed" | "cancelled";
+export type RecipientStatus = "pending" | "sent" | "failed" | "skipped";
+
+export const MIN_CAMPAIGN_RATE_LIMIT_SECONDS = 10;
+
+export interface CampaignRecipient {
+  id: number;
+  contact_id: number;
+  status: RecipientStatus;
+  sent_at: string | null;
+  error: string | null;
+}
+
+export interface Campaign {
+  id: number;
+  workspace_id: number;
+  name: string;
+  message_template: string;
+  status: CampaignStatus;
+  rate_limit_seconds: number;
+  scheduled_at: string;
+  created_by_id: number;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  total_count: number;
+  sent_count: number;
+  failed_count: number;
+  pending_count: number;
+}
+
+export interface CampaignDetail extends Campaign {
+  recipients: CampaignRecipient[];
+}
+
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
+  scheduled: "Agendada",
+  sending: "Enviando",
+  completed: "Concluída",
+  cancelled: "Cancelada",
+};
+
+export interface PipelineStageItem {
+  stage: DealStage;
+  count: number;
+  value: number;
+}
+
+export interface CrmRecap {
+  period: RecapPeriod;
+  period_start: string;
+  period_end: string;
+  deals_created: number;
+  deals_won: number;
+  deals_lost: number;
+  won_value: number;
+  conversion_rate: number;
+  previous_deals_won: number;
+  won_delta: number;
+  pipeline_by_stage: PipelineStageItem[];
+}
+
 export const DEPENDENCY_TYPE_SHORT: Record<DependencyType, string> = {
   finish_start: "FS",
   start_start: "SS",

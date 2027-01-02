@@ -20,3 +20,7 @@ from app.models.okr import (
 )
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage, WhatsAppConnectionStatus
 from app.models.email_account import EmailAccount, EmailMessage, EmailAccountStatus
+from app.models.crm import (
+    Contact, Deal, ContactSource, DealStage,
+    Campaign, CampaignRecipient, CampaignStatus, RecipientStatus,
+)

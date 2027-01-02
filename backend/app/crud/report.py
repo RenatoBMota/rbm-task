@@ -6,6 +6,7 @@ from app.models.task import Task
 from app.models.project import Project
 from app.models.task_dependency import TaskDependency
 from app.models.user import User
+from app.models.crm import Deal, DealStage
 from app.core.critical_path import compute_critical_path
 from app.core.predictive_engine import project_risk
 from app.core.timezone import BUSINESS_TZ, aware as _aware, start_of_day as _start_of_day
@@ -208,4 +209,76 @@ def build_recap(
         "previous_tasks_completed": prev_completed,
         "completed_delta": tasks_completed - prev_completed,
         "top_contributors": top_contributors,
+    }
+
+
+def build_crm_recap(
+    db: Session,
+    workspace_id: int,
+    period: str,
+    custom_start: datetime | None = None,
+    custom_end: datetime | None = None,
+) -> dict:
+    now = datetime.now(timezone.utc)
+    start, end, prev_start, prev_end = _period_bounds(period, now, custom_start, custom_end)
+    # See build_recap: always compare UTC-stored columns against UTC-normalized
+    # bounds, since BUSINESS_TZ-shifted bounds mismatch raw values on SQLite.
+    start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    prev_start_utc, prev_end_utc = prev_start.astimezone(timezone.utc), prev_end.astimezone(timezone.utc)
+
+    def count_won(a: datetime, b: datetime) -> int:
+        return db.query(Deal).filter(
+            Deal.workspace_id == workspace_id, Deal.stage == DealStage.WON,
+            Deal.closed_at >= a, Deal.closed_at < b,
+        ).count()
+
+    def count_lost(a: datetime, b: datetime) -> int:
+        return db.query(Deal).filter(
+            Deal.workspace_id == workspace_id, Deal.stage == DealStage.LOST,
+            Deal.closed_at >= a, Deal.closed_at < b,
+        ).count()
+
+    deals_created = db.query(Deal).filter(
+        Deal.workspace_id == workspace_id, Deal.created_at >= start_utc, Deal.created_at < end_utc,
+    ).count()
+    deals_won = count_won(start_utc, end_utc)
+    deals_lost = count_lost(start_utc, end_utc)
+    previous_deals_won = count_won(prev_start_utc, prev_end_utc)
+
+    won_value = db.query(func.coalesce(func.sum(Deal.value), 0)).filter(
+        Deal.workspace_id == workspace_id, Deal.stage == DealStage.WON,
+        Deal.closed_at >= start_utc, Deal.closed_at < end_utc,
+    ).scalar()
+
+    closed_count = deals_won + deals_lost
+    conversion_rate = round(deals_won / closed_count * 100, 1) if closed_count else 0.0
+
+    stage_rows = (
+        db.query(Deal.stage, func.count(Deal.id), func.coalesce(func.sum(Deal.value), 0))
+        .filter(Deal.workspace_id == workspace_id)
+        .group_by(Deal.stage)
+        .all()
+    )
+    counts_by_stage = {stage: (count, value) for stage, count, value in stage_rows}
+    pipeline_by_stage = [
+        {
+            "stage": stage.value,
+            "count": counts_by_stage.get(stage, (0, 0))[0],
+            "value": float(counts_by_stage.get(stage, (0, 0))[1]),
+        }
+        for stage in DealStage
+    ]
+
+    return {
+        "period": period,
+        "period_start": start,
+        "period_end": end,
+        "deals_created": deals_created,
+        "deals_won": deals_won,
+        "deals_lost": deals_lost,
+        "won_value": float(won_value or 0),
+        "conversion_rate": conversion_rate,
+        "previous_deals_won": previous_deals_won,
+        "won_delta": deals_won - previous_deals_won,
+        "pipeline_by_stage": pipeline_by_stage,
     }

@@ -643,6 +643,9 @@ app.delete("/chats/:userId/:jid", (req, res) => {
   res.json({ ok: true });
 });
 
+// Shared by the chat UI's own "send message" feature and CRM campaign
+// dispatch - both just need a message delivered and reflected back into
+// the chat history, so one implementation serves both.
 app.post("/send/:userId", async (req, res) => {
   const session = getSession(req.params.userId);
   const { jid, text } = req.body || {};

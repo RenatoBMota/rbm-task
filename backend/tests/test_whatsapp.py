@@ -519,3 +519,79 @@ def test_analyze_without_connection_returns_404(client):
         headers=headers,
     )
     assert response.status_code == 404
+
+
+def test_analyze_creates_contact_from_group_chat_sender(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    monkeypatch.setattr(whatsapp_module, "suggest_tasks_for_workspace", lambda db, ws, text: [])
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+
+    client.post(
+        "/api/v1/whatsapp/monitor", json={"chat_jid": "123@g.us", "chat_name": "Equipe"}, headers=headers
+    )
+    client.post(
+        "/api/v1/whatsapp/webhook/message",
+        json={
+            "user_id": user_id, "chat_jid": "123@g.us", "chat_name": "Equipe",
+            "sender": "João", "text": "preciso de um orçamento", "timestamp": 1700000000,
+        },
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+
+    client.post("/api/v1/whatsapp/analyze", json={"workspace_id": workspace_id}, headers=headers)
+
+    contacts = client.get("/api/v1/crm/contacts", params={"workspace_id": workspace_id}, headers=headers).json()
+    assert len(contacts) == 1
+    assert contacts[0]["full_name"] == "João"
+    assert contacts[0]["source"] == "whatsapp"
+    assert contacts[0]["whatsapp_jid"] is None
+
+    # A second round of messages from the same sender must not duplicate the contact.
+    client.post(
+        "/api/v1/whatsapp/webhook/message",
+        json={
+            "user_id": user_id, "chat_jid": "123@g.us", "chat_name": "Equipe",
+            "sender": "João", "text": "segunda mensagem", "timestamp": 1700000001,
+        },
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+    client.post("/api/v1/whatsapp/analyze", json={"workspace_id": workspace_id}, headers=headers)
+    contacts_again = client.get(
+        "/api/v1/crm/contacts", params={"workspace_id": workspace_id}, headers=headers
+    ).json()
+    assert len(contacts_again) == 1
+
+
+def test_analyze_creates_contact_with_phone_from_direct_chat(client, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
+    monkeypatch.setattr(whatsapp_module, "suggest_tasks_for_workspace", lambda db, ws, text: [])
+
+    token = register_and_login(client)
+    headers = auth_headers(token)
+    workspace_id = get_default_workspace_id(client, headers)
+    user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+
+    client.post(
+        "/api/v1/whatsapp/monitor",
+        json={"chat_jid": "5511999990000@s.whatsapp.net", "chat_name": "Maria"},
+        headers=headers,
+    )
+    client.post(
+        "/api/v1/whatsapp/webhook/message",
+        json={
+            "user_id": user_id, "chat_jid": "5511999990000@s.whatsapp.net", "chat_name": "Maria",
+            "sender": "Maria", "text": "quero saber o preço", "timestamp": 1700000000,
+        },
+        headers={"X-Webhook-Secret": "correct-secret"},
+    )
+
+    client.post("/api/v1/whatsapp/analyze", json={"workspace_id": workspace_id}, headers=headers)
+
+    contacts = client.get("/api/v1/crm/contacts", params={"workspace_id": workspace_id}, headers=headers).json()
+    assert len(contacts) == 1
+    assert contacts[0]["whatsapp_jid"] == "5511999990000@s.whatsapp.net"
+    assert contacts[0]["phone"] == "5511999990000"

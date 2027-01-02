@@ -50,3 +50,23 @@ class RecapOut(BaseModel):
     previous_tasks_completed: int
     completed_delta: int
     top_contributors: list[RecapContributor]
+
+
+class PipelineStageItem(BaseModel):
+    stage: str
+    count: int
+    value: float
+
+
+class CrmRecapOut(BaseModel):
+    period: str
+    period_start: datetime
+    period_end: datetime
+    deals_created: int
+    deals_won: int
+    deals_lost: int
+    won_value: float
+    conversion_rate: float
+    previous_deals_won: int
+    won_delta: int
+    pipeline_by_stage: list[PipelineStageItem]
