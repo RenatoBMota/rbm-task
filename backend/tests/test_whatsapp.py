@@ -524,15 +524,14 @@ def test_analyze_without_connection_returns_404(client):
 def test_analyze_creates_contact_from_group_chat_sender(client, monkeypatch):
     monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
     monkeypatch.setattr(whatsapp_module, "suggest_tasks_for_workspace", lambda db, ws, text: [])
+    monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected"})
 
     token = register_and_login(client)
     headers = auth_headers(token)
     workspace_id = get_default_workspace_id(client, headers)
     user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
 
-    client.post(
-        "/api/v1/whatsapp/monitor", json={"chat_jid": "123@g.us", "chat_name": "Equipe"}, headers=headers
-    )
+    client.get("/api/v1/whatsapp/status", headers=headers)
     client.post(
         "/api/v1/whatsapp/webhook/message",
         json={
@@ -541,8 +540,15 @@ def test_analyze_creates_contact_from_group_chat_sender(client, monkeypatch):
         },
         headers={"X-Webhook-Secret": "correct-secret"},
     )
+    message_id = client.get(
+        "/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers
+    ).json()[0]["id"]
 
-    client.post("/api/v1/whatsapp/analyze", json={"workspace_id": workspace_id}, headers=headers)
+    client.post(
+        "/api/v1/whatsapp/analyze",
+        json={"workspace_id": workspace_id, "message_ids": [message_id]},
+        headers=headers,
+    )
 
     contacts = client.get("/api/v1/crm/contacts", params={"workspace_id": workspace_id}, headers=headers).json()
     assert len(contacts) == 1
@@ -559,7 +565,14 @@ def test_analyze_creates_contact_from_group_chat_sender(client, monkeypatch):
         },
         headers={"X-Webhook-Secret": "correct-secret"},
     )
-    client.post("/api/v1/whatsapp/analyze", json={"workspace_id": workspace_id}, headers=headers)
+    message_id_2 = client.get(
+        "/api/v1/whatsapp/messages", params={"chat_jid": "123@g.us"}, headers=headers
+    ).json()[-1]["id"]
+    client.post(
+        "/api/v1/whatsapp/analyze",
+        json={"workspace_id": workspace_id, "message_ids": [message_id_2]},
+        headers=headers,
+    )
     contacts_again = client.get(
         "/api/v1/crm/contacts", params={"workspace_id": workspace_id}, headers=headers
     ).json()
@@ -569,17 +582,14 @@ def test_analyze_creates_contact_from_group_chat_sender(client, monkeypatch):
 def test_analyze_creates_contact_with_phone_from_direct_chat(client, monkeypatch):
     monkeypatch.setattr(settings, "WHATSAPP_WEBHOOK_SECRET", "correct-secret")
     monkeypatch.setattr(whatsapp_module, "suggest_tasks_for_workspace", lambda db, ws, text: [])
+    monkeypatch.setattr(whatsapp_module, "_call_service", lambda method, path, json=None: {"status": "connected"})
 
     token = register_and_login(client)
     headers = auth_headers(token)
     workspace_id = get_default_workspace_id(client, headers)
     user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
 
-    client.post(
-        "/api/v1/whatsapp/monitor",
-        json={"chat_jid": "5511999990000@s.whatsapp.net", "chat_name": "Maria"},
-        headers=headers,
-    )
+    client.get("/api/v1/whatsapp/status", headers=headers)
     client.post(
         "/api/v1/whatsapp/webhook/message",
         json={
@@ -588,8 +598,15 @@ def test_analyze_creates_contact_with_phone_from_direct_chat(client, monkeypatch
         },
         headers={"X-Webhook-Secret": "correct-secret"},
     )
+    message_id = client.get(
+        "/api/v1/whatsapp/messages", params={"chat_jid": "5511999990000@s.whatsapp.net"}, headers=headers
+    ).json()[0]["id"]
 
-    client.post("/api/v1/whatsapp/analyze", json={"workspace_id": workspace_id}, headers=headers)
+    client.post(
+        "/api/v1/whatsapp/analyze",
+        json={"workspace_id": workspace_id, "message_ids": [message_id]},
+        headers=headers,
+    )
 
     contacts = client.get("/api/v1/crm/contacts", params={"workspace_id": workspace_id}, headers=headers).json()
     assert len(contacts) == 1

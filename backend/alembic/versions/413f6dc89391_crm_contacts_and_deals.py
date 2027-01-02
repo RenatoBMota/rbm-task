@@ -1,7 +1,7 @@
 """crm: contacts and deals
 
 Revision ID: 413f6dc89391
-Revises: 8c340f4d38c6
+Revises: e1a2b3c4d5f6
 Create Date: 2027-01-02 00:00:00.000000
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 revision: str = '413f6dc89391'
-down_revision: Union[str, None] = '8c340f4d38c6'
+down_revision: Union[str, None] = 'e1a2b3c4d5f6'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

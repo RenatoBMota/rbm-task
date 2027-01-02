@@ -276,10 +276,14 @@ def analyze_messages(
     if not messages:
         return []
 
-    is_group_chat = (connection.monitored_chat_jid or "").endswith("@g.us")
-    contact_jid = None if is_group_chat else connection.monitored_chat_jid
-    for sender_name in {m.sender_name for m in messages}:
-        crm_crud.upsert_whatsapp_contact(db, body.workspace_id, sender_name, contact_jid)
+    seen_senders = set()
+    for msg in messages:
+        if msg.sender_name in seen_senders:
+            continue
+        seen_senders.add(msg.sender_name)
+        is_group_chat = (msg.chat_jid or "").endswith("@g.us")
+        contact_jid = None if is_group_chat else msg.chat_jid
+        crm_crud.upsert_whatsapp_contact(db, body.workspace_id, msg.sender_name, contact_jid)
 
     text = "\n".join(f"[{m.sender_name}] {m.text}" for m in messages)
     try:
