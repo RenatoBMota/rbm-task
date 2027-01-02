@@ -152,6 +152,24 @@ app.get("/chats/:userId", (req, res) => {
   res.json({ chats });
 });
 
+app.post("/send/:userId", async (req, res) => {
+  const session = getSession(req.params.userId);
+  if (!session || session.status !== "connected" || !session.sock) {
+    return res.status(409).json({ error: "not connected" });
+  }
+  const { jid, text } = req.body || {};
+  if (!jid || !text) {
+    return res.status(400).json({ error: "jid and text are required" });
+  }
+  try {
+    await session.sock.sendMessage(jid, { text });
+    res.json({ ok: true });
+  } catch (err) {
+    logger.error({ err: err.message }, "send failed");
+    res.status(500).json({ error: "send failed" });
+  }
+});
+
 app.post("/disconnect/:userId", async (req, res) => {
   const key = req.params.userId;
   const session = getSession(key);

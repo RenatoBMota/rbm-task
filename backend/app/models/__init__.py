@@ -19,3 +19,7 @@ from app.models.okr import (
     IndicatorType, KRCadence, KRDirection,
 )
 from app.models.whatsapp import WhatsAppConnection, WhatsAppMessage, WhatsAppConnectionStatus
+from app.models.crm import (
+    Contact, Deal, ContactSource, DealStage,
+    Campaign, CampaignRecipient, CampaignStatus, RecipientStatus,
+)

@@ -13,9 +13,9 @@ from app.api.deps import get_current_user
 from app.api.access import require_project_member, require_workspace_member
 from app.crud.analytics import scoped_tasks_query
 from app.crud.project import get_project
-from app.crud.report import build_executive_report, build_recap
+from app.crud.report import build_executive_report, build_recap, build_crm_recap
 from app.models.user import User
-from app.schemas.report import ExecutiveReportOut, RecapOut
+from app.schemas.report import ExecutiveReportOut, RecapOut, CrmRecapOut
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -196,15 +196,7 @@ def executive_report_pdf(
     )
 
 
-@router.get("/workspaces/{workspace_id}/recap", response_model=RecapOut)
-def workspace_recap(
-    workspace_id: int,
-    period: str = "weekly",
-    start: datetime | None = None,
-    end: datetime | None = None,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
+def _validate_period(period: str, start: datetime | None, end: datetime | None) -> None:
     if period == "custom":
         if not start or not end:
             raise HTTPException(
@@ -218,5 +210,31 @@ def workspace_recap(
             )
     elif period not in ("daily", "weekly", "monthly"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Período inválido")
+
+
+@router.get("/workspaces/{workspace_id}/recap", response_model=RecapOut)
+def workspace_recap(
+    workspace_id: int,
+    period: str = "weekly",
+    start: datetime | None = None,
+    end: datetime | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _validate_period(period, start, end)
     require_workspace_member(db, workspace_id, current_user.id)
     return build_recap(db, workspace_id, period, start, end)
+
+
+@router.get("/workspaces/{workspace_id}/crm-recap", response_model=CrmRecapOut)
+def workspace_crm_recap(
+    workspace_id: int,
+    period: str = "weekly",
+    start: datetime | None = None,
+    end: datetime | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _validate_period(period, start, end)
+    require_workspace_member(db, workspace_id, current_user.id)
+    return build_crm_recap(db, workspace_id, period, start, end)

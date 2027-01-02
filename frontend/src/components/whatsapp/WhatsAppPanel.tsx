@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Loader2, Unplug, Sparkles } from "lucide-react";
 import api from "@/lib/api";
@@ -209,6 +210,13 @@ export function WhatsAppPanel({
             </button>
           </div>
         </div>
+        <p className="text-xs text-slate-400 mt-2">
+          Analisar também cria ou atualiza contatos no{" "}
+          <Link href="/dashboard/crm" className="text-primary-600 hover:underline">
+            CRM
+          </Link>
+          .
+        </p>
       </div>
     </>
   );
